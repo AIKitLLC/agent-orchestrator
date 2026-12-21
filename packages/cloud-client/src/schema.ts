@@ -219,7 +219,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok";
             };
             cookie?: never;
         };
@@ -256,7 +256,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The authenticated user's coding-agent accounts: every login or key they saved for Claude Code, Codex, Cursor, opencode and agy. Present only on a control plane whose CurrentAccount reports agentAccounts. */
+        /** @description The authenticated user's coding-agent accounts: every login or key they saved for Claude Code, Codex, Cursor, opencode, agy and Grok. Present only on a control plane whose CurrentAccount reports agentAccounts. */
         get: operations["listAgentAccounts"];
         put?: never;
         /** @description Validates, encrypts and saves another account for an agent. The first account of an agent becomes its default. 409 AGENT_ACCOUNT_DUPLICATE when the user already saved the same login. */
@@ -781,7 +781,7 @@ export interface paths {
             header?: never;
             path: {
                 orgId: components["parameters"]["OrgId"];
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok";
             };
             cookie?: never;
         };
@@ -4202,7 +4202,7 @@ export interface paths {
             header?: never;
             path: {
                 orgId: components["parameters"]["OrgId"];
-                provider: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                provider: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok";
             };
             cookie?: never;
         };
@@ -7044,8 +7044,11 @@ export interface components {
             reasoningTokens: number;
             totalTokens: number;
         };
-        /** @enum {string} */
-        CloudAgentHarness: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+        /**
+         * @description grok is Grok Unified (v2). A control plane that runs it lists grok in CurrentAccount chatHarnesses; a client offers Grok only then.
+         * @enum {string}
+         */
+        CloudAgentHarness: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok";
         ProjectAgentConfig: {
             model?: string;
             /**
@@ -11935,7 +11938,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        ProviderName: "daytona" | "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "github" | "coder" | "nodeops";
+        ProviderName: "daytona" | "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok" | "github" | "coder" | "nodeops";
         ProviderPublicConfig: {
             /** Format: uri */
             apiUrl?: string;
@@ -13132,7 +13135,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok";
             };
             cookie?: never;
         };
@@ -13161,7 +13164,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok";
             };
             cookie?: never;
         };
@@ -14153,7 +14156,7 @@ export interface operations {
             header?: never;
             path: {
                 orgId: components["parameters"]["OrgId"];
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok";
             };
             cookie?: never;
         };
@@ -20686,7 +20689,7 @@ export interface operations {
             header?: never;
             path: {
                 orgId: components["parameters"]["OrgId"];
-                provider: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                provider: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok";
             };
             cookie?: never;
         };
@@ -20716,7 +20719,7 @@ export interface operations {
             header?: never;
             path: {
                 orgId: components["parameters"]["OrgId"];
-                provider: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                provider: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "grok";
             };
             cookie?: never;
         };
