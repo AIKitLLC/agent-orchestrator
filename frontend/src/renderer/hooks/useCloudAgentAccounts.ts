@@ -14,7 +14,7 @@ import { appI18n } from "../i18n";
 import { agentLabel } from "../lib/agent-options";
 import { CloudCpError, type CloudCpAgentAccount, type CloudCpAgentAccountLimits, type CloudCpUpdateAgentAccountRequest } from "../lib/cloud-cp";
 import { useCloudCp } from "./useCloudCp";
-import { providerConnectionsQueryKey } from "./useProviderConnections";
+import { invalidateProviderConnections, providerConnectionsQueryKey } from "./useProviderConnections";
 import { sessionInterfaceTransitionQueryKey } from "./useSessionInterfaceTransition";
 
 export const cloudAgentAccountsQueryKey = ["cloud-agent-accounts"] as const;
@@ -110,7 +110,7 @@ export function useCloudAgentAccountActions() {
 	}, [baseUrl, userId, ready]);
 	const refresh = () => Promise.all([
 		queryClient.invalidateQueries({ queryKey: cloudAgentAccountsQueryKey }),
-		queryClient.invalidateQueries({ queryKey: providerConnectionsQueryKey }),
+		invalidateProviderConnections(queryClient, baseUrl, userId),
 	]);
 	return {
 		refresh,

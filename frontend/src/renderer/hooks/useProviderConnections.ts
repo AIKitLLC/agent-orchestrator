@@ -5,21 +5,31 @@
  * sessions in every org they belong to.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { CloudCpProviderConnection } from "../lib/cloud-cp";
 import { CLOUD_AGENT_PROVIDERS } from "../lib/cloud-agents";
 import { useCloudCp } from "./useCloudCp";
 
 export const providerConnectionsQueryKey = ["cloud-provider-connections"] as const;
 
+export function providerConnectionsKey(baseUrl: string, userId: string) {
+	return [...providerConnectionsQueryKey, baseUrl, userId] as const;
+}
+
+export async function invalidateProviderConnections(client: QueryClient, baseUrl: string, userId: string) {
+	const queryKey = providerConnectionsKey(baseUrl, userId);
+	await client.cancelQueries({ queryKey });
+	await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+}
+
 export function useProviderConnections(enabled = true) {
-	const { client, ready } = useCloudCp(enabled);
+	const { client, ready, baseUrl, userId } = useCloudCp(enabled);
 	return useQuery({
-		queryKey: providerConnectionsQueryKey,
+		queryKey: providerConnectionsKey(baseUrl, userId),
 		enabled: ready && enabled,
 		staleTime: 60_000,
-		queryFn: async (): Promise<CloudCpProviderConnection[]> =>
-			(await client.listUserProviderConnections()).providerConnections,
+		queryFn: async ({ signal }): Promise<CloudCpProviderConnection[]> =>
+			(await client.listUserProviderConnections({ signal })).providerConnections,
 	});
 }
 
