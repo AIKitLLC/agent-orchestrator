@@ -5,6 +5,8 @@ import type { CloudMe, CloudOrganization, CloudProject } from "./types";
 
 type Fn = Mock<(...args: any[]) => any>;
 const fixtures = vi.hoisted(() => ({
+	initialAccount: undefined as Promise<unknown> | undefined,
+	appState: new Set<(state: string) => void>(),
 	retrying: [] as Array<{ cancelled: () => boolean }>,
 	client: {} as Record<string, Fn>,
 	options: undefined as { onForbidden?: () => void } | undefined,
@@ -20,14 +22,17 @@ const fixtures = vi.hoisted(() => ({
 	saveBoard: undefined as unknown as Fn,
 }));
 
-vi.mock("react-native", () => ({ AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } }));
+vi.mock("react-native", () => ({ AppState: { currentState: "active", addEventListener: (_: string, handler: (state: string) => void) => {
+	fixtures.appState.add(handler);
+	return { remove: () => fixtures.appState.delete(handler) };
+} } }));
 vi.mock("expo-constants", () => ({ default: { expoConfig: { version: "1.2.3" } } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
 vi.mock("expo/fetch", () => ({ fetch: () => undefined }));
 vi.mock("expo-router", () => ({ router: { push: () => undefined } }));
 vi.mock("../account", () => ({
 	getAccountAccessToken: async () => "token",
-	loadAccountState: async () => fixtures.accountState,
+	loadAccountState: async () => fixtures.initialAccount ?? fixtures.accountState,
 	getAccountState: () => fixtures.accountState,
 	onAccountChange: (listener: (account: { id: string; email: string } | null, change?: { expired?: true }) => void) => {
 		fixtures.accountChanged = listener;
@@ -37,7 +42,6 @@ vi.mock("../account", () => ({
 	signOutOfAccount: (...args: unknown[]) => fixtures.signOutOfAccount(...args),
 }));
 vi.mock("../accountHosts", () => ({ clearAccountHosts: async () => {}, syncAccountHosts: async () => {} }));
-vi.mock("../appStatePoll", () => ({ shouldPoll: () => false }));
 vi.mock("../push", () => ({ onPushPermissionGranted: (listener: () => void) => { fixtures.permissionGranted = listener; return () => {}; } }));
 vi.mock("./drafts", () => ({ forgetCloudDrafts: (...args: unknown[]) => fixtures.forgetDrafts(...args) }));
 vi.mock("./cloudBoard", () => ({
@@ -82,6 +86,7 @@ async function mount() {
 const reResolve = () => act(async () => { fixtures.options?.onForbidden?.(); await flush(); });
 
 beforeEach(() => {
+	fixtures.initialAccount = undefined;
 	fixtures.retrying = [];
 	fixtures.unregister = vi.fn(async () => true);
 	fixtures.register = vi.fn(async () => ({ ok: true }));
@@ -224,6 +229,36 @@ describe("CloudProvider", () => {
 		await act(async () => { await latest!.refreshProjects(); await flush(); });
 		await act(async () => { failA.forEach((reject) => reject(new Error("offline"))); await readA; await flush(); });
 		expect(latest).toMatchObject({ projectsError: null, error: null, projects: [{ id: "a-p" }] });
+	});
+
+	it("ignores an initial sign-in read that finishes after sign-out", async () => {
+		const initial = Promise.withResolvers<unknown>();
+		fixtures.initialAccount = initial.promise;
+		await mount();
+		await act(async () => fixtures.accountChanged?.(null));
+		await act(async () => initial.resolve(fixtures.accountState));
+		expect(latest).toMatchObject({ status: "signed-out", account: null, connections: [] });
+	});
+
+	it("refreshes provider logins on return and ignores an older success or failure", async () => {
+		const old = Promise.withResolvers<unknown>();
+		const failed = Promise.withResolvers<never>();
+		const connected = { provider: "codex", validationState: "valid" };
+		fixtures.client.listProviderConnections.mockReturnValueOnce(old.promise).mockReturnValueOnce(failed.promise)
+			.mockResolvedValueOnce({ providerConnections: [connected] });
+		await mount();
+		const manual = latest!.refreshConnections();
+		await act(async () => {
+			for (const state of ["background", "active"]) fixtures.appState.forEach((handler) => handler(state));
+			await flush();
+		});
+		expect(latest?.connections).toEqual([connected]);
+		await act(async () => {
+			old.resolve({ providerConnections: [] });
+			failed.reject(new Error("offline"));
+			await manual;
+		});
+		expect(latest).toMatchObject({ connections: [connected], connectionsError: null, error: null });
 	});
 
 	it("keeps why the connections did not load until they do, whatever else is read since", async () => {

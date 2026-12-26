@@ -198,6 +198,7 @@ const LATE_ANSWER_CODES = new Set(["TURN_FINISHED", "turn_finished", "STALE_TURN
 
 export type CloudConversation = {
 	session: CloudSession | null;
+	sessionReads: { started: number; applied: number };
 	snapshot: ConversationSnapshot | null;
 	loading: boolean;
 	error: string | null;
@@ -240,6 +241,7 @@ export type CloudConversation = {
 	decide(requestId: string, decisionId: string): Promise<void>;
 	resolveInput(requestId: string, action: InputResponse["action"], content?: Record<string, unknown>): Promise<void>;
 	chooseSettings(settings: CloudTurnSettings): Promise<void>;
+	shareModelForResume(): Promise<void>;
 	refresh(): Promise<void>;
 	retryStartup(): Promise<void>;
 	/** An older page of the history is being read. */
@@ -294,8 +296,11 @@ export function useCloudConversation(input: {
 	}, [agent, harness, worker]);
 	const modes: string[] = (worker ?? agent)?.modes ?? [];
 	const [modelsLoading, setModelsLoading] = useState(false);
-	const [ownSettings, setSettings] = useState<CloudTurnSettings>({});
-	// The session (`org/session`) whose stored choice `ownSettings` holds, once read.
+	const sessionKey = `${orgId}/${sessionId}`;
+	const settingsScope = JSON.stringify([orgId, sessionId, harness]);
+	const [choice, setChoice] = useState<{ scope: string; settings: CloudTurnSettings }>();
+	const ownSettings = useMemo(() => choice?.scope === settingsScope ? choice.settings : {}, [choice, settingsScope]);
+	// The session and agent whose stored choice `ownSettings` holds, once read.
 	const [settingsRead, setSettingsRead] = useState<string>();
 	// The owner's choice the session should hold, until the server takes it.
 	const [unshared, setUnshared] = useState<{ key: string; settings: CloudTurnSettings }>();
@@ -316,7 +321,7 @@ export function useCloudConversation(input: {
 	eventsRef.current = events;
 	// The session this view shows now, so a read for the one it left is dropped.
 	const sessionKeyRef = useRef("");
-	sessionKeyRef.current = `${orgId}/${sessionId}`;
+	sessionKeyRef.current = sessionKey;
 	const historyRef = useRef(history);
 	historyRef.current = history;
 	const loadingEvents = useRef(false);
@@ -375,28 +380,26 @@ export function useCloudConversation(input: {
 
 	// Counts the person's choices, so a stored choice read before one doesn't replace it.
 	const choices = useRef(0);
-	const harnessNow = session?.harness;
 	// The agent whose choice `ownSettings` holds: another one (a switch) drops it at once.
-	const settingsHarness = useRef<string | undefined>(undefined);
+	const settingsOwner = useRef<string | undefined>(undefined);
 	useEffect(() => {
-		if (!orgId || !harnessNow) return;
-		if (settingsHarness.current !== undefined && settingsHarness.current !== harnessNow) {
+		if (settingsOwner.current !== undefined && settingsOwner.current !== settingsScope) {
 			choices.current++;
-			setSettings({});
 			// The old agent's choice still waiting to be shared would put its model on the switched session.
 			setUnshared(undefined);
 			setSettingsShareError(undefined);
 		}
-		settingsHarness.current = harnessNow;
+		settingsOwner.current = settingsScope;
+		if (!orgId || !harness) return;
 		let cancelled = false;
 		const choicesAtRead = choices.current;
-		void readSettings(orgId, sessionId, harnessNow).then((value) => {
+		void readSettings(orgId, sessionId, harness).then((value) => {
 			if (cancelled) return;
-			if (choices.current === choicesAtRead) setSettings(value);
-			setSettingsRead(`${orgId}/${sessionId}`);
+			if (choices.current === choicesAtRead) setChoice({ scope: settingsScope, settings: value });
+			setSettingsRead(settingsScope);
 		});
 		return () => { cancelled = true; };
-	}, [harnessNow, orgId, sessionId]);
+	}, [harness, orgId, sessionId, settingsScope]);
 
 	// Reads overlap (the polls, a worker-up read, a resume's follow-up) and may
 	// answer out of order: an answer is applied unless one from a read started
@@ -906,7 +909,6 @@ export function useCloudConversation(input: {
 	}, [client, loadEvents, orgId, sessionId]);
 
 	const canConfigure = live?.canConfigure === true;
-	const sessionKey = `${orgId}/${sessionId}`;
 	// An older control plane refuses fastMode and lists no model with supportsFast.
 	const shareable = useCallback((chosen: CloudTurnSettings): CloudSessionChatSettings => {
 		const fastOffered = Boolean(session && cloudTurnSettings(models, session, chosen).fastMode);
@@ -916,7 +918,7 @@ export function useCloudConversation(input: {
 	shareableRef.current = shareable;
 	const [fastLeftOut, setFastLeftOut] = useState<string>();
 	const chooseSettings = useCallback(async (next: CloudTurnSettings) => {
-		if (!orgId || lockedSettings) return;
+		if (!orgId || lockedSettings || settingsOwner.current !== settingsScope) return;
 		const currentModel = ownSettings.model ?? (session && cloudSessionModel(session));
 		const unavailable = next.model !== currentModel && models.find((model) => model.id === next.model)?.unavailableReason;
 		if (unavailable) throw new Error(unavailable);
@@ -924,26 +926,45 @@ export function useCloudConversation(input: {
 		// The composer hands back the approval mode it shows; the session's is not a pick.
 		if (!ownSettings.approvalMode && merged.approvalMode === session?.currentApprovalMode) merged.approvalMode = undefined;
 		if (next.model !== undefined && next.model !== ownSettings.model && !models.find((model) => model.id === next.model)?.supportsFast) merged.fastMode = undefined;
-		choices.current++;
-		setSettings(merged);
-		const harness = settingsHarness.current ?? harnessNow;
+		const order = ++choices.current;
+		setChoice({ scope: settingsScope, settings: merged });
 		if (harness) await writeSettings(settingsKey(orgId, sessionId, harness), merged).catch(() => {});
 		// The owner's choice becomes the session's, so everyone in it runs with it;
 		// not once the session moved to another agent while it was saved.
-		if (canConfigure && settingsHarness.current === harness) setUnshared({ key: `${orgId}/${sessionId}`, settings: merged });
-	}, [canConfigure, harnessNow, lockedSettings, models, orgId, ownSettings, session, sessionId]);
+		if (canConfigure && choices.current === order && settingsOwner.current === settingsScope) setUnshared({ key: settingsScope, settings: merged });
+	}, [canConfigure, harness, lockedSettings, models, orgId, ownSettings, session, sessionId, settingsScope]);
+
+	const sharing = useRef<{ key: string; done: Promise<void> } | undefined>(undefined);
+	const shareSettings = useCallback((shared: CloudSessionChatSettings) => {
+		if (!orgId) return Promise.resolve();
+		const key = JSON.stringify([settingsScope, shared]);
+		if (sharing.current?.key === key) return sharing.current.done;
+		const done = client.setSessionChatSettings(orgId, sessionId, shared).then(() => {}).finally(() => {
+			if (sharing.current?.done === done) sharing.current = undefined;
+		});
+		sharing.current = { key, done };
+		return done;
+	}, [client, orgId, sessionId, settingsScope]);
+	const shareModelForResume = useCallback(async () => {
+		if (!canConfigure || !ownSettings.model) return;
+		const order = choices.current;
+		await shareSettings(shareable(ownSettings));
+		if (order !== choices.current || settingsOwner.current !== settingsScope) {
+			throw new AoError("CLOUD_MODEL_CHANGED", "The model changed. Check the selection and resume again.");
+		}
+	}, [canConfigure, ownSettings, settingsScope, shareSettings, shareable]);
 
 	// Shares the owner's choice until the server takes it: a refused write
 	// leaves everyone else on the old settings, so it is offered again, and the
 	// newest choice replaces one still waiting.
 	useEffect(() => {
-		if (!orgId || !unshared || unshared.key !== sessionKey || !canConfigure) return;
+		if (!orgId || !unshared || unshared.key !== settingsScope || !canConfigure) return;
 		const pending = unshared;
 		let cancelled = false;
 		let retry: ReturnType<typeof setTimeout> | undefined;
 		const shared = shareableRef.current(pending.settings);
 		setFastLeftOut(pending.settings.fastMode && !shared.fastMode ? sessionKey : undefined);
-		void client.setSessionChatSettings(orgId, sessionId, shared).then(() => {
+		void shareSettings(shared).then(() => {
 			if (cancelled) return;
 			setSettingsShareError(undefined);
 			setUnshared((current) => (current === pending ? undefined : current));
@@ -956,7 +977,7 @@ export function useCloudConversation(input: {
 			cancelled = true;
 			if (retry) clearTimeout(retry);
 		};
-	}, [canConfigure, client, orgId, sessionId, sessionKey, unshared]);
+	}, [canConfigure, orgId, sessionKey, settingsScope, shareSettings, unshared]);
 
 	// The owner opening a shared session whose settings were never set makes
 	// their current choice the session's, once, as the desktop does: once the
@@ -964,10 +985,10 @@ export function useCloudConversation(input: {
 	const seeded = useRef("");
 	const liveSettingsEmpty = live ? Object.keys(live.chatSettings ?? {}).length === 0 : false;
 	useEffect(() => {
-		if (!orgId || !canConfigure || !liveSettingsEmpty || settingsRead !== sessionKey || seeded.current === sessionKey) return;
+		if (!orgId || !canConfigure || !liveSettingsEmpty || settingsRead !== settingsScope || seeded.current === sessionKey) return;
 		seeded.current = sessionKey;
-		if (Object.keys(shareable(ownSettings)).length) setUnshared((current) => (current?.key === sessionKey ? current : { key: sessionKey, settings: ownSettings }));
-	}, [canConfigure, liveSettingsEmpty, orgId, ownSettings, sessionKey, settingsRead, shareable]);
+		if (Object.keys(shareable(ownSettings)).length) setUnshared((current) => (current?.key === settingsScope ? current : { key: settingsScope, settings: ownSettings }));
+	}, [canConfigure, liveSettingsEmpty, orgId, ownSettings, sessionKey, settingsRead, settingsScope, shareable]);
 
 	const fastModel = session && fastLeftOut === sessionKey && ownSettings.fastMode && canConfigure && live?.chatSettings?.fastMode !== true
 		? cloudTurnSettings(models, session, ownSettings) : undefined;
@@ -976,7 +997,7 @@ export function useCloudConversation(input: {
 	useEffect(() => {
 		if (!fastShareKey || fastShared.current === fastShareKey) return;
 		fastShared.current = fastShareKey;
-		setUnshared({ key: sessionKey, settings: ownSettings });
+		setUnshared({ key: settingsScope, settings: ownSettings });
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [fastShareKey]);
 
@@ -996,6 +1017,7 @@ export function useCloudConversation(input: {
 
 	return {
 		session,
+		sessionReads: { started: sessionRead.current, applied: sessionApplied.current },
 		snapshot,
 		loading: !snapshot && !error && !branchesError,
 		error: error ?? (snapshot ? null : branchesError ?? null),
@@ -1005,7 +1027,7 @@ export function useCloudConversation(input: {
 		modelsLoading,
 		settings,
 		settingsLocked: Boolean(lockedSettings),
-		...(canConfigure && unshared?.key === sessionKey && settingsShareError ? { settingsShareError } : {}),
+		...(canConfigure && unshared?.key === settingsScope && settingsShareError ? { settingsShareError } : {}),
 		live,
 		planAvailable: harness === "claude-code" && modes.includes("plan"),
 		sending,
@@ -1020,6 +1042,7 @@ export function useCloudConversation(input: {
 		decide,
 		resolveInput,
 		chooseSettings,
+		shareModelForResume,
 		refresh,
 		retryStartup,
 		loadingOlder,
