@@ -587,6 +587,24 @@ describe("CloudSessionChatSurface", () => {
 			expect(cloudMocks.resumeSessionAgentUsageLimit).not.toHaveBeenCalled();
 		});
 
+		it("does not save the old agent's model with Resume once the session has left that agent", async () => {
+			localStorage.setItem(`cloud-chat-settings:org-1:${session.id}:claude-code`, JSON.stringify({ model: "claude-opus-5-6" }));
+			onTestFinished(() => localStorage.removeItem(`cloud-chat-settings:org-1:${session.id}:claude-code`));
+			cloudLive.current = {
+				type: "session.live", viewers: [], composer: { holder: null, epoch: 0, waitlist: [] }, canTakeOver: false, you: "user-1",
+				chatSettings: {}, canConfigure: true,
+			};
+			const { events } = await cloudMocks.listChatEvents();
+			cloudMocks.listChatEvents.mockResolvedValue({ events: [...events,
+				{ sessionId: session.id, sequence: 4, type: "chat.agent_switched", payload: { sourceHarness: "claude-code", targetHarness: "codex" }, createdAt: session.updatedAt },
+			], hasMore: false, nextAfter: 4 });
+			await renderHeld();
+			await waitFor(() => expect(chat().snapshot.settings.model).toBe("claude-opus-5-6"));
+			await act(async () => { await chat().retryControl.resumeOnPick("turn-1"); });
+			expect(cloudMocks.setSessionChatSettings).not.toHaveBeenCalled();
+			expect(cloudMocks.resumeSessionAgentUsageLimit).toHaveBeenCalledExactlyOnceWith("org-1", session.id, "turn-1");
+		});
+
 		it("does not take a queued message's model for a pick", async () => {
 			cloudLive.current = {
 				type: "session.live", viewers: [], composer: { holder: null, epoch: 0, waitlist: [] }, canTakeOver: false, you: "user-1",
