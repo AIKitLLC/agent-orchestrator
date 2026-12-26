@@ -4585,6 +4585,16 @@ func (s *Store) TurnByID(ctx context.Context, turnID string) (domain.Conversatio
 // SetTurnAutoResume keeps user consent on the failed source, separate from the
 // new attempt. The retry transaction consumes it before provider dispatch.
 func (s *Store) SetTurnAutoResume(ctx context.Context, conversationID, turnID string, resetsAt *time.Time, enabled bool, resumeError string) error {
+	_, err := s.setTurnAutoResume(ctx, conversationID, turnID, resetsAt, enabled, resumeError)
+	return err
+}
+
+// CancelTurnAutoResume reports whether the cancellation freed the queue for delivery.
+func (s *Store) CancelTurnAutoResume(ctx context.Context, conversationID, turnID string) (bool, error) {
+	return s.setTurnAutoResume(ctx, conversationID, turnID, nil, false, "")
+}
+
+func (s *Store) setTurnAutoResume(ctx context.Context, conversationID, turnID string, resetsAt *time.Time, enabled bool, resumeError string) (bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	var turn gen.ConversationTurn
@@ -4595,34 +4605,34 @@ func (s *Store) SetTurnAutoResume(ctx context.Context, conversationID, turnID st
 		turn, err = s.qw.SelectConversationTurnByID(ctx, turnID)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ErrNoConversationTurn
+		return false, domain.ErrNoConversationTurn
 	}
 	if err != nil {
-		return errors.Errorf("read turn auto-resume consent: %w", err)
+		return false, errors.Errorf("read turn auto-resume consent: %w", err)
 	}
 	if turn.ConversationID != conversationID || turn.ID != turnID || (enabled && turn.State != domain.TurnStateFailed) {
-		return domain.ErrNoConversationTurn
+		return false, domain.ErrNoConversationTurn
 	}
 	// A manual retry or cancellation may have consumed the scanned intent.
 	if resumeError != "" && !enabled && turn.UsageLimitAutoResume == 0 {
-		return nil
+		return false, nil
 	}
 	if enabled {
 		_, retryErr := s.qw.SelectConversationRetryTurnIDBySource(ctx, gen.SelectConversationRetryTurnIDBySourceParams{
 			ConversationID: conversationID, RetryOfTurnID: sql.NullString{String: turnID, Valid: true},
 		})
 		if retryErr == nil {
-			return domain.ErrNoConversationTurn
+			return false, domain.ErrNoConversationTurn
 		}
 		if !errors.Is(retryErr, sql.ErrNoRows) {
-			return errors.Errorf("read turn retry receipt: %w", retryErr)
+			return false, errors.Errorf("read turn retry receipt: %w", retryErr)
 		}
 		changed, err := sessionAgentAccountChangedSince(ctx, s.qw, turn.HandledBySessionID, turn.RequestedAt)
 		if err != nil {
-			return errors.Errorf("read turn account binding: %w", err)
+			return false, errors.Errorf("read turn account binding: %w", err)
 		}
 		if changed {
-			return ports.ErrAgentAccountChanged
+			return false, ports.ErrAgentAccountChanged
 		}
 	}
 	var armed int64
@@ -4633,7 +4643,8 @@ func (s *Store) SetTurnAutoResume(ctx context.Context, conversationID, turnID st
 	if resetsAt != nil {
 		reset = timeToNullTime(*resetsAt)
 	}
-	return s.inTx(ctx, "set turn auto-resume", func(q *gen.Queries) error {
+	released := false
+	err = s.inTx(ctx, "set turn auto-resume", func(q *gen.Queries) error {
 		n, err := q.SetConversationTurnAutoResume(ctx, gen.SetConversationTurnAutoResumeParams{
 			ID: turnID, ConversationID: conversationID, ResetsAt: reset, Enabled: armed, ResumeError: resumeError,
 		})
@@ -4652,6 +4663,7 @@ func (s *Store) SetTurnAutoResume(ctx context.Context, conversationID, turnID st
 				return err
 			}
 			if conversation.QueueHeldTurnID.String == turn.ID && conversation.Model.Valid && conversation.Model.String != turn.Model {
+				released = true
 				return q.ReleaseConversationQueueHeldByTurn(ctx, gen.ReleaseConversationQueueHeldByTurnParams{
 					ConversationID: conversationID, TurnID: conversation.QueueHeldTurnID,
 				})
@@ -4659,6 +4671,7 @@ func (s *Store) SetTurnAutoResume(ctx context.Context, conversationID, turnID st
 		}
 		return nil
 	})
+	return released && err == nil, err
 }
 
 // PostponeTurnAutoResume moves an armed deadline without restoring consumed consent.
