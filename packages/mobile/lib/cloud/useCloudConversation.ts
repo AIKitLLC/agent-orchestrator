@@ -690,18 +690,19 @@ export function useCloudConversation(input: {
 
 	const { shown, error: branchesError } = useShownCloudChat({ client, orgId, sessionId, chatKey, events, active });
 	const hiddenTurnIds = shown?.hiddenTurnIds;
+	const selectedModel = settings.model ?? (session ? cloudSessionModel(session) : undefined);
+	const unavailableModel = useMemo(() => models.find((item) => item.id === selectedModel && item.unavailableReason)?.id, [models, selectedModel]);
+	const showAccountDefault = session?.harness === "agy" && Boolean(unavailableModel);
 	const conversation = useMemo(() => {
 		if (!session || !eventsLoaded || !shown) return null;
-		const model = settings.model ?? cloudSessionModel(session);
-		const locked = session.harness === "agy" && models.some((item) => item.id === model && item.unavailableReason);
 		return cloudConversationSnapshot(session, shown.events, {
-			settings: { ...(locked ? {} : { model, reasoningEffort: settings.reasoningEffort, fastMode: settings.fastMode }), approvalMode: settings.approvalMode ?? session.currentApprovalMode },
+			settings: { ...(showAccountDefault ? {} : { model: selectedModel, reasoningEffort: settings.reasoningEffort, fastMode: settings.fastMode }), approvalMode: settings.approvalMode ?? session.currentApprovalMode },
 			partial: Boolean(history?.hasOlder),
 			viewerUserId,
 			hiddenTurnIds: shown.hiddenTurnIds,
 			now: steerClock,
 		});
-	}, [eventsLoaded, history?.hasOlder, models, session, settings, shown, steerClock, viewerUserId]);
+	}, [eventsLoaded, history?.hasOlder, selectedModel, session, settings, shown, steerClock, showAccountDefault, viewerUserId]);
 
 	// Newest events that show none of the conversation (a paused session's pull
 	// request updates can fill a page and its half hour; comments between people,
@@ -762,7 +763,7 @@ export function useCloudConversation(input: {
 				...(sendOptions.excerpt ? cloudMessageReference(body, sendOptions.excerpt) : { text: body }),
 				...(attachmentIds.length ? { attachmentIds: [...attachmentIds] } : {}),
 				// The model and effort the composer shows, so a woken worker does not run its own.
-				...(sendOptions.afterSwitch ? {} : cloudTurnSettings(models, session, settings)),
+				...(sendOptions.afterSwitch || showAccountDefault ? {} : cloudTurnSettings(models, session, settings)),
 				// Plan mode is a read-only turn; the session's own mode applies otherwise.
 				...(settings.plan && !sendOptions.afterSwitch ? { mode: "read-only" as const } : {}),
 				...(settings.approvalMode && !sendOptions.afterSwitch ? { approvalMode: settings.approvalMode } : {}),
@@ -778,7 +779,7 @@ export function useCloudConversation(input: {
 		} finally {
 			setSending(false);
 		}
-	}, [client, loadEvents, models, orgId, session, sessionId, settings, snapshot]);
+	}, [client, loadEvents, models, orgId, session, sessionId, settings, snapshot, showAccountDefault]);
 
 	const retryTurn = useCallback(async (turnId: string, sendOptions: CloudSendOptions = {}) => {
 		if (!orgId) return;
@@ -929,6 +930,8 @@ export function useCloudConversation(input: {
 		if (!ownSettings.approvalMode && merged.approvalMode === session?.currentApprovalMode) merged.approvalMode = undefined;
 		if (next.model !== undefined && next.model !== ownSettings.model && !models.find((model) => model.id === next.model)?.supportsFast) merged.fastMode = undefined;
 		const order = ++choices.current;
+		setUnshared(undefined);
+		setSettingsShareError(undefined);
 		setChoice({ scope: settingsScope, settings: merged });
 		if (harness) await writeSettings(settingsKey(orgId, sessionId, harness), merged).catch(() => {});
 		// The owner's choice becomes the session's, so everyone in it runs with it;
@@ -936,6 +939,8 @@ export function useCloudConversation(input: {
 		if (canConfigure && choices.current === order && settingsOwner.current === settingsScope) setUnshared({ key: settingsScope, settings: merged });
 	}, [canConfigure, harness, lockedSettings, models, orgId, ownSettings, session, sessionId, settingsScope]);
 
+	const unavailableNow = useRef(unavailableModel);
+	unavailableNow.current = unavailableModel;
 	const writer = useRef<SettingsWriter | undefined>(undefined);
 	useEffect(() => {
 		if (!canConfigure) return;
@@ -954,12 +959,17 @@ export function useCloudConversation(input: {
 		if (previous?.writer === owner && previous.key === key) return previous.done;
 		const write = async () => {
 			if (previous) await previous.done.catch(() => {});
-			const current = () => writer.current === owner && owner.account === catalogAccount();
-			if (current()) {
-				await client.setSessionChatSettings(orgId, sessionId, shared);
-				if (current()) return;
-			}
-			throw new AoError("CLOUD_SETTINGS_CHANGED", "Session permissions changed. Check the selection and try again.");
+			const check = () => {
+				if (writer.current !== owner || owner.account !== catalogAccount()) {
+					throw new AoError("CLOUD_SETTINGS_CHANGED", "Session permissions changed. Check the selection and try again.");
+				}
+				if (shared.model && shared.model === unavailableNow.current) {
+					throw new AoError("CLOUD_MODEL_UNAVAILABLE", "The saved model is unavailable. Choose another model and try again.");
+				}
+			};
+			check();
+			await client.setSessionChatSettings(orgId, sessionId, shared);
+			check();
 		};
 		const done = write().finally(() => {
 			if (settingsShares.get(session)?.done === done) settingsShares.delete(session);
@@ -981,6 +991,7 @@ export function useCloudConversation(input: {
 	// newest choice replaces one still waiting.
 	useEffect(() => {
 		if (!orgId || !unshared || unshared.key !== settingsScope || !canConfigure) return;
+		if (unavailableModel && unshared.settings.model === unavailableModel) return;
 		const pending = unshared;
 		let cancelled = false;
 		let retry: ReturnType<typeof setTimeout> | undefined;
@@ -999,7 +1010,7 @@ export function useCloudConversation(input: {
 			cancelled = true;
 			if (retry) clearTimeout(retry);
 		};
-	}, [canConfigure, orgId, sessionKey, settingsScope, shareSettings, unshared]);
+	}, [canConfigure, orgId, sessionKey, settingsScope, shareSettings, unavailableModel, unshared]);
 
 	// The owner opening a shared session whose settings were never set makes
 	// their current choice the session's, once, as the desktop does: once the
