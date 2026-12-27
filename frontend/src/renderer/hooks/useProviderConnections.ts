@@ -17,12 +17,8 @@ export function providerConnectionsKey(baseUrl: string, userId: string) {
 }
 
 export async function invalidateProviderConnections(client: QueryClient, baseUrl: string, userId: string) {
-	// A save can finish after the renderer switches users. Main chooses the
-	// bearer, so reset the captured user and any active user on this plane.
-	await client.resetQueries({
-		queryKey: [...providerConnectionsQueryKey, baseUrl],
-		predicate: (query) => query.queryKey[2] === userId || query.isActive(),
-	});
+	// The bound mutation belongs to this user even if another is active now.
+	await client.resetQueries({ queryKey: providerConnectionsKey(baseUrl, userId), exact: true });
 }
 
 export function useProviderConnections(enabled = true) {

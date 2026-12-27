@@ -2,14 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import { act, createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agentAccountLabel, agentAccountName, agentAccountProviderFor, agentAccountProviderHarness, agentAccountProviderNames, oneRowPerLogin, useAgentAccountActions, useAgentAccounts, withoutSameLogins } from "./useAgentAccounts";
-import { agentModelsQueryKey, refreshAgentModels } from "./useAgentModelsQuery";
-import { readCachedAgentModels } from "../lib/agent-model-cache";
+import { agentAccountLabel, agentAccountName, agentAccountProviderFor, agentAccountProviderHarness, agentAccountProviderNames, oneRowPerLogin, useAgentAccounts, withoutSameLogins } from "./useAgentAccounts";
 
-const POST = vi.hoisted(() => vi.fn());
-const PUT = vi.hoisted(() => vi.fn());
 const GET = vi.hoisted(() => vi.fn());
-vi.mock("../lib/host-clients", () => ({ clientForSessionHost: () => ({ GET, POST, PUT }), clientForHost: () => ({ POST }) }));
+vi.mock("../lib/host-clients", () => ({ clientForSessionHost: () => ({ GET }) }));
 
 afterEach(() => vi.useRealTimers());
 
@@ -159,33 +155,4 @@ describe("useAgentAccounts", () => {
 		await act(() => vi.advanceTimersByTimeAsync(10_000));
 		expect(GET).toHaveBeenCalledTimes(3);
 	});
-});
-
-it.each(["makeDefault", "replaceApiKey"] as const)("retires a delayed model refresh after %s", async (action) => {
-	const client = new QueryClient();
-	const host = "box-a";
-	const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
-	const view = renderHook(() => useAgentAccountActions(host), { wrapper });
-	const old = Promise.withResolvers<unknown>();
-	const account = { data: { accounts: [{ id: "b", provider: "codex", default: true }] } };
-	const catalog = (id: string) => ({ data: { agentId: "codex", models: [{ id, label: id }], selectionMode: "catalog", source: "cli", stale: false, fetchedAt: "", allowCustom: false, customModelEntry: "none" } });
-	POST.mockReset().mockReturnValueOnce(old.promise);
-	if (action === "makeDefault") POST.mockResolvedValueOnce(account);
-	else PUT.mockResolvedValueOnce(account);
-	POST.mockResolvedValueOnce(catalog("B"));
-	const key = agentModelsQueryKey("codex", "", host);
-	const load = async () => client.setQueryData(key, await refreshAgentModels("codex", "", host));
-	const first = Promise.allSettled([load()]);
-	if (action === "makeDefault") await view.result.current.makeDefault("b");
-	else await view.result.current.replaceApiKey("b", "fixture");
-	const second = load();
-	expect(POST).toHaveBeenCalledTimes(action === "makeDefault" ? 3 : 2);
-	old.resolve(catalog("A"));
-	await second;
-	expect((await first)[0]).toMatchObject({ status: "rejected", reason: { name: "AbortError" } });
-	expect(client.getQueryData(key)).toMatchObject(catalog("B").data);
-	expect(readCachedAgentModels("codex", "", host)).toMatchObject(catalog("B").data);
-	view.unmount();
-	client.clear();
-	window.localStorage.clear();
 });

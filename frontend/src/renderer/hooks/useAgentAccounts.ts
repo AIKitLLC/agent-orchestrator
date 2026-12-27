@@ -194,28 +194,35 @@ export function useSessionAgentAccounts(sessionId: string | undefined, hostId?: 
 
 export function useAgentAccountActions(hostId?: HostId) {
 	const queryClient = useQueryClient();
-	const invalidate = (provider: AgentAccountProvider) =>
-		invalidateAgentModelCatalogs(queryClient, agentAccountProviderHarness[provider], hostId);
+	const invalidateDefault = (account?: AgentAccount) => {
+		if (account?.default) void invalidateAgentModelCatalogs(queryClient, agentAccountProviderHarness[account.provider], hostId);
+	};
 	const setAccounts = (accounts: AgentAccount[], changed?: string) => {
 		const key = agentAccountsQueryKeyFor(hostId);
 		const previous = queryClient.getQueryData<AgentAccount[]>(key);
 		const account = accounts.find((item) => item.id === changed) ?? previous?.find((item) => item.id === changed);
-		if (account?.default) void invalidate(account.provider);
+		invalidateDefault(account);
 		return queryClient.setQueryData(key, accounts);
 	};
 	return {
 		refresh: async () => setAccounts(await fetchAgentAccounts(true, hostId)),
 		/** Adds an account. With a method the CLI signs in in the background and
 		 * the app follows its authOperationId; without one it runs in a terminal. */
-		startLogin: async (provider: ManagedAgentAccountProvider, request: AgentAccountLoginRequest = {}) =>
-			unwrap(await client(hostId).POST("/api/v1/agents/accounts/login", { body: { provider, ...request } })),
+		startLogin: async (provider: ManagedAgentAccountProvider, request: AgentAccountLoginRequest = {}) => {
+			const result = unwrap(await client(hostId).POST("/api/v1/agents/accounts/login", { body: { provider, ...request } }));
+			invalidateDefault(result.account);
+			return result;
+		},
 		/** Signs a saved account in again in its own folder; verify and cancel are the same as a new sign-in. */
-		signInAgain: async (accountId: string, request: Omit<AgentAccountLoginRequest, "name"> = {}) =>
-			unwrap(await client(hostId).POST("/api/v1/agents/accounts/{accountId}/login", { params: { path: { accountId } }, body: request })),
+		signInAgain: async (accountId: string, request: Omit<AgentAccountLoginRequest, "name"> = {}) => {
+			const result = unwrap(await client(hostId).POST("/api/v1/agents/accounts/{accountId}/login", { params: { path: { accountId } }, body: request }));
+			invalidateDefault(result.account);
+			return result;
+		},
 		verifyLogin: async (operationId: string) => {
 			const result = unwrap(await client(hostId).POST("/api/v1/agents/accounts/login/{operationId}/verify", { params: { path: { operationId } } }));
 			if (result.status === "complete") {
-				if (result.account?.default) void invalidate(result.account.provider);
+				invalidateDefault(result.account);
 				await queryClient.invalidateQueries({ queryKey: agentAccountsQueryKeyFor(hostId) });
 			}
 			return result;
