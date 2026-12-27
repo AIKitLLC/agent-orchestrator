@@ -695,7 +695,9 @@ export function useCloudConversation(input: {
 	const selectedModel = settings.model ?? (session ? cloudSessionModel(session) : undefined);
 	const unavailableModel = useMemo(() => models.find((item) => item.id === selectedModel && item.unavailableReason)?.id, [models, selectedModel]);
 	const showAccountDefault = session?.harness === "agy" && Boolean(unavailableModel);
-	const useSessionSettings = Boolean(choice?.restored && ownSettings.model && session?.agentUsageLimit);
+	const usageHold = session?.agentUsageLimit;
+	const holdKey = usageHold && JSON.stringify([usageHold.turnId, usageHold.heldAt]);
+	const useSessionSettings = Boolean(choice?.restored && ownSettings.model && usageHold);
 	const conflictingModel = Boolean(choice?.restored && ownSettings.model && live?.canConfigure && live.chatSettings?.model && live.chatSettings.model !== ownSettings.model);
 	const conversation = useMemo(() => {
 		if (!session || !eventsLoaded || !shown) return null;
@@ -938,13 +940,13 @@ export function useCloudConversation(input: {
 		const order = ++choices.current;
 		setUnshared(undefined);
 		setSettingsShareError(undefined);
-		const pickedFor = next.model && (next.model !== currentModel || conflictingModel) ? session?.agentUsageLimit?.turnId : choice?.pickedFor;
+		const pickedFor = next.model && (next.model !== currentModel || conflictingModel) ? holdKey : choice?.pickedFor;
 		setChoice({ scope: settingsScope, settings: merged, pickedFor });
 		if (harness) await writeSettings(settingsKey(orgId, sessionId, harness), merged).catch(() => {});
 		// The owner's choice becomes the session's, so everyone in it runs with it;
 		// not once the session moved to another agent while it was saved.
 		if (canConfigure && choices.current === order && settingsOwner.current === settingsScope) setUnshared({ key: settingsScope, settings: merged });
-	}, [canConfigure, choice, conflictingModel, harness, lockedSettings, models, orgId, ownSettings, session, sessionId, settingsScope]);
+	}, [canConfigure, choice, conflictingModel, harness, holdKey, lockedSettings, models, orgId, ownSettings, session, sessionId, settingsScope]);
 
 	const unavailableNow = useRef(unavailableModel);
 	unavailableNow.current = unavailableModel;
@@ -986,7 +988,9 @@ export function useCloudConversation(input: {
 	}, [client, orgId, sessionId, settingsScope]);
 	const shareModelForResume = useCallback(async () => {
 		if (useSessionSettings && session) {
-			const model = cloudSessionModel(session) ?? live?.chatSettings?.model ?? models.find((item) => item.default)?.id;
+			const current = Object.prototype.hasOwnProperty.call(session, "currentModel")
+				? cloudSessionModel(session) : live?.chatSettings?.model ?? cloudSessionModel(session);
+			const model = current ?? models.find((item) => item.default)?.id;
 			if (models.some((item) => item.id === model && item.unavailableReason)) {
 				throw new AoError("CLOUD_MODEL_UNAVAILABLE", "The session model is unavailable. Choose another model and try again.");
 			}
@@ -999,11 +1003,12 @@ export function useCloudConversation(input: {
 		if (choice?.restored && live?.chatSettings?.model === ownSettings.model && !unavailableModel) return;
 		const order = choices.current;
 		const shared = shareable(ownSettings);
-		await shareSettings({ ...shared, approvalMode: live?.chatSettings?.approvalMode, mode: live?.chatSettings?.mode });
+		const published = { ...shared, approvalMode: live?.chatSettings?.approvalMode, mode: live?.chatSettings?.mode };
+		await shareSettings(published);
 		if (order !== choices.current || settingsOwner.current !== settingsScope) {
 			throw new AoError("CLOUD_MODEL_CHANGED", "The model changed. Check the selection and resume again.");
 		}
-		if (unshared?.settings === ownSettings) {
+		if (unshared?.settings === ownSettings && shared.approvalMode === published.approvalMode && shared.mode === published.mode) {
 			setUnshared((pending) => pending?.settings === ownSettings ? undefined : pending);
 			setSettingsShareError(undefined);
 		}
@@ -1084,7 +1089,7 @@ export function useCloudConversation(input: {
 		settings,
 		settingsLocked: Boolean(lockedSettings),
 		useSessionSettings,
-		resumeModel: canConfigure && !unavailableModel && choice?.pickedFor && choice.pickedFor === session?.agentUsageLimit?.turnId && ownSettings.model
+		resumeModel: canConfigure && !unavailableModel && choice?.pickedFor && choice.pickedFor === holdKey && ownSettings.model
 			? models.find((item) => item.id === ownSettings.model)?.displayName ?? ownSettings.model : undefined,
 		...(canConfigure && unshared?.key === settingsScope && settingsShareError ? { settingsShareError } : {}),
 		live,
