@@ -11876,6 +11876,8 @@ export interface components {
             artifactsDeleted?: boolean;
             cleanupPending?: boolean;
             freed?: boolean;
+            /** @description No session has this id, so nothing was terminated. The status stays 200 for clients that treat a deleted session as archived. */
+            missing?: boolean;
             ok: boolean;
             sessionId: string;
         };
