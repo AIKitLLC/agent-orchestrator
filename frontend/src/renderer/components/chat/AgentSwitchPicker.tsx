@@ -756,8 +756,12 @@ export function AgentModelPicker({
 		: undefined;
 
 	return (
-		// Not modal, so one click on the composer both closes the menu and focuses it.
-		<OptionMenu open={open} onOpenChange={setOpen} modal={false}>
+		<>
+			<span className="sr-only" role="status" aria-live="polite">
+				{agentSwitch.modelsRefreshing ? t("settings.models.refreshing") : ""}
+			</span>
+			{/* Not modal, so one click on the composer both closes the menu and focuses it. */}
+			<OptionMenu open={open} onOpenChange={setOpen} modal={false}>
 			<OptionMenuTrigger variant="ghost"
 				ref={management.triggerRef}
 				disabled={disabled && agentSwitch.disabled}
@@ -972,7 +976,8 @@ export function AgentModelPicker({
 				</ModelMenuChoices>
 				{pending ? pendingFooter : null}
 			</OptionMenuContent>
-		</OptionMenu>
+			</OptionMenu>
+		</>
 	);
 }
 
