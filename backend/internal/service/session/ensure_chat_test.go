@@ -435,6 +435,7 @@ type orchestratorV2MarkerStore struct {
 	written      []domain.ConversationActivity
 	marked       []string
 	unmarkFails  int
+	listed       chan struct{}
 }
 
 func (s *orchestratorV2MarkerStore) ConversationActivities(context.Context, string) ([]domain.ConversationActivity, error) {
@@ -485,6 +486,9 @@ func (s *orchestratorV2MarkerStore) ListProjects(context.Context) ([]domain.Proj
 	out := make([]domain.ProjectRecord, 0, len(s.projects))
 	for _, p := range s.projects {
 		out = append(out, p)
+	}
+	if s.listed != nil {
+		close(s.listed)
 	}
 	return out, nil
 }
@@ -635,5 +639,27 @@ func TestSpawnedInV2GetsNoMoveMarker(t *testing.T) {
 				t.Fatalf("written = %+v, want %d", store.written, tc.wantWritten)
 			}
 		})
+	}
+}
+
+func TestMarkOrchestratorsV1WaitsForAFirstV2Start(t *testing.T) {
+	ctx := context.Background()
+	st := newFakeStore()
+	st.projects["mer"] = domain.ProjectRecord{ID: "mer"}
+	store := &orchestratorV2MarkerStore{fakeStore: st, listed: make(chan struct{})}
+	svc := &Service{manager: &ensureChatCommander{fakeCommander: &fakeCommander{}}, store: store}
+
+	unlock := svc.lockOrchestratorProject("mer")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		svc.MarkOrchestratorsV1(ctx)
+	}()
+	<-store.listed
+	svc.recordOrchestratorV2(ctx, "mer")
+	unlock()
+	<-done
+	if st.projects["mer"].Config.Identity.V2Marked {
+		t.Fatal("the project is still marked as in V2 after V1 was saved during its first start")
 	}
 }
