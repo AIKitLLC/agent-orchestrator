@@ -80,7 +80,17 @@ function useLimitRefresh(
 	const mutationKey = ["usage-refresh", ...key];
 	const mutation = useMutation({
 		mutationKey,
-		mutationFn: async (_snapshot: LimitSnapshot) => { await refresh(); },
+		mutationFn: async (_snapshot: LimitSnapshot) => {
+			try {
+				await refresh();
+			} catch (error) {
+				if (isCancelledError(error)) return;
+				// This page handles the rejection inline. Mark our own error as
+				// expected for the renderer reporter without changing a shared error.
+				const message = error instanceof Error ? error.message : String(error);
+				throw Object.assign(new Error(message), { expected: true });
+			}
+		},
 	});
 	// Reopening Usage loses the observer, but the latest result for this
 	// source is still cached. Within one view, respect the observer's reset
@@ -93,7 +103,7 @@ function useLimitRefresh(
 	return {
 		start: () => mutation.mutate({ owner, viewId, times: readingTimes() }),
 		pending: mutation.variables?.owner === owner && mutation.isPending,
-		error: active && error && !isCancelledError(error) && !readingsSuperseded(snapshot.times, readingTimes())
+		error: active && error && !readingsSuperseded(snapshot.times, readingTimes())
 			? error : null,
 	};
 }
@@ -195,8 +205,10 @@ export function UsageView({ initialScope, initialView = "limits" }: { initialSco
 				</div>
 			);
 		}
+		// The account list can succeed independently of its first limits read.
+		const cloudReadings = cloudLimits.data ?? (cloudLimits.error && cloudAccounts.data?.length ? [] : undefined);
 		const content = isCloud
-			? cloudAccounts.data && cloudLimits.data && <CloudUsageLimits accounts={cloudAccounts.data} limits={cloudLimits.data} now={now} refreshFailed={Boolean(limitsError)} />
+			? cloudAccounts.data && cloudReadings && <CloudUsageLimits accounts={cloudAccounts.data} limits={cloudReadings} now={now} refreshFailed={Boolean(limitsError)} />
 			: accounts.data && <UsageLimits accounts={accounts.data} now={now} refreshFailed={Boolean(limitsError)} />;
 		if (!content) return limitsError ? failed(limitsError) : loading;
 		return (
