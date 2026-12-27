@@ -3,7 +3,6 @@ import { apiErrorException } from "../../lib/api-error-exception";
 import { markAgentSwitched } from "../../lib/agent-switch-coachmark";
 import type { components } from "../../../api/schema";
 import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
-import { sessionModelBinding } from "../../hooks/useSessionModelsQuery";
 import { useSessionAccountSwitch } from "../SessionAccountSummary";
 import type { OpenFileAnnotation } from "../../../shared/chat-file-reference";
 import { ForkSessionContext } from "../SessionForkControls";
@@ -680,9 +679,15 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		session.id,
 		Boolean(controllerCatalogsEnabled && snapshot) && !hasProviderModel,
 		hostId,
-		sessionModelBinding(accountSwitch, accountMoving),
+		{
+			accountId: accountSwitch.choice?.value,
+			pending: Boolean(accountMoving || accountSwitch.moving || accountSwitch.loading),
+		},
 	);
-	const { models, configOptions: offeredConfigOptions } = useChatModelChoices(snapshot?.harness, controllerModels, configOptions.options, snapshot?.settings?.model, hostId, controllerModelsLoaded);
+	const allowDeviceCatalog = !session.cloud && !accountMoving && snapshot?.harness === session.provider && accountSwitch.allowDeviceCatalog;
+	const { models, configOptions: offeredConfigOptions } = useChatModelChoices(
+		snapshot?.harness, controllerModels, configOptions.options, snapshot?.settings?.model, hostId, controllerModelsLoaded, allowDeviceCatalog,
+	);
 	// A new chat of this agent offers these "/" skills before its own session runs,
 	// and so does this chat while its agent starts, wakes or reattaches.
 	const skillsHarness = snapshot?.harness ?? session.provider;
@@ -1564,6 +1569,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 				shellError={shellError}
 				settingsReady={settingsReady}
 				settingsLoading={settingsLoading}
+				allowDeviceCatalog={allowDeviceCatalog}
 				lastModel={lastModel}
 				openingStartedAt={openingStartedAt}
 				// A task started from the new chat page keeps its chips until the agent's own settings load.

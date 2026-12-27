@@ -6,7 +6,7 @@ import { CLOUD_AGENT_PROVIDERS, CLOUD_CATALOG_HARNESSES } from "../lib/cloud-age
 import type { CloudCpAgentProvider, CloudCpClient, CloudCpProviderConnection } from "../lib/cloud-cp";
 import type { AgentModelCatalog } from "./useAgentModelsQuery";
 import { cloudModelCatalogGap, type CloudModelCatalog, type CloudModelCatalogGap } from "../lib/cloud-model-catalog";
-import { useCloudModelClient } from "./useCloudModelClient";
+import { useCloudCp } from "./useCloudCp";
 import { useCloudOrg } from "./useCloudOrg";
 import { useProviderConnections } from "./useProviderConnections";
 
@@ -141,7 +141,7 @@ export function unavailableCloudModels(agent: string, catalog: CloudModelCatalog
  * lists no models for.
  */
 export function useCloudAgentCatalogOptions(orgId: string | undefined) {
-	const { client, baseUrl, userId } = useCloudModelClient();
+	const { client, baseUrl, userId } = useCloudCp(true, { bindAccount: true });
 	const { data, isError, refetch } = useProviderConnections();
 	return useCallback((agent: string) => {
 		if (!orgId || !(CLOUD_AGENT_PROVIDERS as readonly string[]).includes(agent)) return undefined;
@@ -183,7 +183,7 @@ export function useCloudAgentCatalogOptions(orgId: string | undefined) {
  * focus and while still the release list stays with the pickers showing them.
  */
 export function useWarmCloudModelCatalogs(enabled = true): void {
-	const { client, baseUrl, userId, ready } = useCloudModelClient(enabled);
+	const { client, baseUrl, userId, ready } = useCloudCp(enabled, { bindAccount: true });
 	const { org } = useCloudOrg(enabled);
 	const connections = useProviderConnections(enabled);
 	const orgId = org?.id;
@@ -231,7 +231,7 @@ export function useCloudModelCatalog({ orgId, agent, enabled, readAgainAfterMs }
 	/** Reads the list again this long after it is first asked, once per entry. */
 	readAgainAfterMs?: readonly number[];
 }): CloudModelCatalogState {
-	const { client, baseUrl, userId } = useCloudModelClient();
+	const { client, baseUrl, userId } = useCloudCp(true, { bindAccount: true });
 	const connections = useProviderConnections();
 	const supported = (CLOUD_AGENT_PROVIDERS as readonly string[]).includes(agent);
 	const active = enabled && supported && Boolean(orgId);

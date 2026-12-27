@@ -3,23 +3,6 @@ import { useEffect } from "react";
 
 export type SessionModelBinding = { accountId?: string; pending: boolean };
 
-export function sessionModelBinding(
-	account: {
-		moving: boolean;
-		loading: boolean;
-		choice?: { value?: string };
-		bindingId?: string;
-		bindingPending?: boolean;
-	},
-	accountMoving?: boolean,
-): SessionModelBinding {
-	return {
-		// Cloud can have a session binding even when the account picker is hidden.
-		accountId: "bindingId" in account ? account.bindingId : account.choice?.value,
-		pending: Boolean(accountMoving || account.moving || account.loading || account.bindingPending),
-	};
-}
-
 // A move can advertise its target before the controller changes. Observe an
 // empty key meanwhile, so leaving the old query cancels its pending request.
 // Only discard previous answers once the move commits. A failed move can

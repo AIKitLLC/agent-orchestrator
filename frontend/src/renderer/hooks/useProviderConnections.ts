@@ -8,21 +8,19 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { CloudCpProviderConnection } from "../lib/cloud-cp";
 import { CLOUD_AGENT_PROVIDERS } from "../lib/cloud-agents";
-import { useCloudModelClient } from "./useCloudModelClient";
+import { useCloudCp } from "./useCloudCp";
 
 export const providerConnectionsQueryKey = ["cloud-provider-connections"] as const;
 
-export function providerConnectionsKey(baseUrl: string, userId: string) {
-	return [...providerConnectionsQueryKey, baseUrl, userId] as const;
-}
+export const providerConnectionsKey = (baseUrl: string, userId: string) =>
+	[...providerConnectionsQueryKey, baseUrl, userId] as const;
 
 export async function invalidateProviderConnections(client: QueryClient, baseUrl: string, userId: string) {
-	// The bound mutation belongs to this user even if another is active now.
 	await client.resetQueries({ queryKey: providerConnectionsKey(baseUrl, userId), exact: true });
 }
 
 export function useProviderConnections(enabled = true) {
-	const { client, ready, baseUrl, userId } = useCloudModelClient(enabled);
+	const { client, ready, baseUrl, userId } = useCloudCp(enabled, { bindAccount: true });
 	return useQuery({
 		queryKey: providerConnectionsKey(baseUrl, userId),
 		enabled: ready && enabled,

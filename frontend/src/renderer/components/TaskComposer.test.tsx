@@ -191,23 +191,18 @@ function Wrap({ children, queryClient = new QueryClient({ defaultOptions: { quer
 	return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
+const connectionsKey = () => providerConnectionsKey(h.cloudBaseUrl, h.cloudUserId);
 const task = () => screen.getByRole("textbox", { name: "Task" });
 const startTask = () => screen.getByRole("button", { name: "Start task" });
 const localModelReads = () => h.get.mock.calls.filter(([path]) => String(path).includes("/models"));
-
-function connectionsKey() {
-	return providerConnectionsKey(h.cloudBaseUrl, h.cloudUserId);
-}
-
-function connectedAgent(agent: string) {
-	return { id: `${agent}-connection`, provider: agent, label: "default", validationState: "valid", updatedAt: "2026-10-24T00:00:00Z", config: {} };
-}
 
 /** A cloud project whose worker runs `agent`, connected for Cloud unless `connections` says otherwise. */
 function cloudFixture(
 	agent: string,
 	agentConfig: Record<string, string> = {},
-	connections: Array<Record<string, unknown>> = [connectedAgent(agent)],
+	connections: Array<Record<string, unknown>> = [
+		{ id: `${agent}-connection`, provider: agent, label: "default", validationState: "valid", updatedAt: "2026-10-24T00:00:00Z", config: {} },
+	],
 ) {
 	h.cloudProjects.push({ id: "cloud-1", displayName: "Cloud", repositoryUrl: "https://example.com/repo", defaultBranch: "main", config: { worker: { agent, agentConfig } } });
 	h.cloudCreateSession.mockResolvedValue({ session: { id: "session-1" } });
@@ -4264,8 +4259,9 @@ describe("TaskComposer Cloud model catalog", () => {
 		h.cloudListUserAgentModels.mockRejectedValue(new CloudCpError("No catalog", { status: 409, code: "MODEL_CATALOG_UNAVAILABLE" }));
 		const { rerender } = render(<Wrap queryClient={queryClient}><TaskComposer projectId="cloud-1" onCreated={vi.fn()} /></Wrap>);
 		await enterCloudModel("user-one-choice");
+		const connections = queryClient.getQueryData(connectionsKey());
 		h.cloudUserId = "user-2";
-		queryClient.setQueryData(connectionsKey(), [connectedAgent("codex")]);
+		queryClient.setQueryData(connectionsKey(), connections);
 		rerender(<Wrap queryClient={queryClient}><TaskComposer projectId="cloud-1" onCreated={vi.fn()} /></Wrap>);
 		await waitFor(() => expect(h.cloudListUserAgentModels).toHaveBeenCalledTimes(2));
 		expect(screen.getByRole("button", { name: "Model" })).toHaveTextContent("Project or agent default");
@@ -4294,8 +4290,9 @@ describe("TaskComposer Cloud model catalog", () => {
 			.mockResolvedValueOnce(releaseCatalog([{ id: "endpoint-b-model", displayName: "Endpoint B model", default: true }]));
 		const { rerender } = render(<Wrap queryClient={queryClient}><TaskComposer projectId="cloud-1" onCreated={vi.fn()} /></Wrap>);
 		await chooseCloudModel("Endpoint A model");
+		const connections = queryClient.getQueryData(connectionsKey());
 		h.cloudBaseUrl = "https://cloud-b.example.test";
-		queryClient.setQueryData(connectionsKey(), [connectedAgent("codex")]);
+		queryClient.setQueryData(connectionsKey(), connections);
 		rerender(<Wrap queryClient={queryClient}><TaskComposer projectId="cloud-1" onCreated={vi.fn()} /></Wrap>);
 		await chooseCloudModel("Endpoint B model");
 		expect(h.cloudListUserAgentModels.mock.calls.map((args) => args.slice(0, 2))).toEqual([["org-1", "codex"], ["org-1", "codex"]]);
@@ -4308,8 +4305,9 @@ describe("TaskComposer Cloud model catalog", () => {
 			.mockResolvedValueOnce(releaseCatalog([{ id: "endpoint-b-model", displayName: "Endpoint B model", default: true }]));
 		const { rerender } = render(<Wrap queryClient={queryClient}><TaskComposer projectId="cloud-1" onCreated={vi.fn()} /></Wrap>);
 		await waitFor(() => expect(h.cloudListUserAgentModels).toHaveBeenCalledOnce());
+		const connections = queryClient.getQueryData(connectionsKey());
 		h.cloudBaseUrl = "https://cloud-b.example.test";
-		queryClient.setQueryData(connectionsKey(), [connectedAgent("codex")]);
+		queryClient.setQueryData(connectionsKey(), connections);
 		rerender(<Wrap queryClient={queryClient}><TaskComposer projectId="cloud-1" onCreated={vi.fn()} /></Wrap>);
 		await waitFor(() => expect(h.cloudListUserAgentModels).toHaveBeenCalledTimes(2));
 		await chooseCloudModel("Endpoint B model");
