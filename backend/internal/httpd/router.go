@@ -31,12 +31,18 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/terminal"
 )
 
+type shutdownRequest struct {
+	StopAgents   bool     `json:"stopAgents"`
+	AppRunID     string   `json:"appRunId"`
+	ApprovedWork []string `json:"approvedWork"`
+}
+
 // ControlDeps carries the daemon-control hooks the router exposes, such as the
 // callback that requests a graceful shutdown.
 type ControlDeps struct {
-	RequestShutdown      func()
-	RequestAgentShutdown func(appRunID string, approvedWork []string) bool
-	checkQuit            func(context.Context) quitCheck
+	RequestShutdown func()
+	reserveShutdown func(shutdownRequest) bool
+	checkQuit       func(context.Context) quitCheck
 	// IPv6Loopback reports that the daemon also serves [::1] at its port; the
 	// health probes carry it as ipv6Loopback.
 	IPv6Loopback bool
@@ -231,25 +237,19 @@ func mountControl(r chi.Router, deps ControlDeps) {
 			})
 			return
 		}
-		var in struct {
-			StopAgents   bool     `json:"stopAgents"`
-			AppRunID     string   `json:"appRunId"`
-			ApprovedWork []string `json:"approvedWork"`
-		}
+		var in shutdownRequest
 		decoder := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20))
 		if err := decoder.Decode(&in); err != nil && !errors.Is(err, io.EOF) {
 			envelope.WriteAPIError(w, req, http.StatusBadRequest, "bad_request", "INVALID_JSON", "Invalid shutdown request", nil)
 			return
 		}
-		if in.StopAgents {
-			if deps.RequestAgentShutdown == nil {
-				envelope.WriteAPIError(w, req, http.StatusNotImplemented, "not_implemented", "AGENT_SHUTDOWN_UNAVAILABLE", "Agent shutdown is unavailable", nil)
-				return
-			}
-			if !deps.RequestAgentShutdown(in.AppRunID, in.ApprovedWork) {
-				envelope.WriteAPIError(w, req, http.StatusConflict, "conflict", "DAEMON_OWNER_CHANGED", "This desktop no longer owns the daemon", nil)
-				return
-			}
+		if in.StopAgents && deps.reserveShutdown == nil {
+			envelope.WriteAPIError(w, req, http.StatusNotImplemented, "not_implemented", "AGENT_SHUTDOWN_UNAVAILABLE", "Agent shutdown is unavailable", nil)
+			return
+		}
+		if deps.reserveShutdown != nil && !deps.reserveShutdown(in) {
+			envelope.WriteAPIError(w, req, http.StatusConflict, "conflict", "DAEMON_OWNER_CHANGED", "The daemon is already shutting down or has a different owner", nil)
+			return
 		}
 		envelope.WriteJSON(w, http.StatusAccepted, map[string]any{
 			"status":  "shutting_down",
