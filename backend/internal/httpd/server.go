@@ -34,7 +34,7 @@ type Server struct {
 	shutdownOnce      sync.Once
 	stopAgents        atomic.Bool
 	checkQuit         func(context.Context) quitCheck
-	approvedWork      atomic.Pointer[string]
+	approvedWork      atomic.Pointer[[]string]
 }
 
 // NewWithDeps constructs a Server with API dependencies supplied by the daemon
@@ -250,7 +250,7 @@ func (s *Server) RequestShutdownAfterDesktopExit() {
 	})
 }
 
-func (s *Server) requestAgentShutdown(appRunID, approvedWork string) bool {
+func (s *Server) requestAgentShutdown(appRunID string, approvedWork []string) bool {
 	if appRunID == "" || appRunID != s.cfg.AppRunID || os.Getenv("AO_OWNER") != "app" {
 		return false
 	}

@@ -35,7 +35,7 @@ import (
 // callback that requests a graceful shutdown.
 type ControlDeps struct {
 	RequestShutdown      func()
-	RequestAgentShutdown func(appRunID, approvedWork string) bool
+	RequestAgentShutdown func(appRunID string, approvedWork []string) bool
 	checkQuit            func(context.Context) quitCheck
 	// IPv6Loopback reports that the daemon also serves [::1] at its port; the
 	// health probes carry it as ipv6Loopback.
@@ -232,11 +232,11 @@ func mountControl(r chi.Router, deps ControlDeps) {
 			return
 		}
 		var in struct {
-			StopAgents   bool   `json:"stopAgents"`
-			AppRunID     string `json:"appRunId"`
-			ApprovedWork string `json:"approvedWork"`
+			StopAgents   bool     `json:"stopAgents"`
+			AppRunID     string   `json:"appRunId"`
+			ApprovedWork []string `json:"approvedWork"`
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1024))
+		decoder := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20))
 		if err := decoder.Decode(&in); err != nil && !errors.Is(err, io.EOF) {
 			envelope.WriteAPIError(w, req, http.StatusBadRequest, "bad_request", "INVALID_JSON", "Invalid shutdown request", nil)
 			return
