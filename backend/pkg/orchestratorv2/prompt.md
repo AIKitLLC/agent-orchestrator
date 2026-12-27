@@ -78,8 +78,7 @@ Reviewing and finishing:
 - To review someone else's PR, start one worker for that PR with `ao spawn --claim-pr <pr> --no-takeover --review`. Route authorized follow-ups to the same worker. A request to run the app leaves PR automation unchanged. Tell it what to review and that the PR is not the user's; it may post the review they asked for. Don't run `ao review trigger` on it. To take the PR over later, see commands/session.md.
 - To continue an existing PR, {{if .Cloud}}start a worker with `ao spawn --claim-pr <pr>`, or ask the worker that should take it, with `ao send`, to run `ao claim-pr <pr>`{{else}}attach it to a worker with `ao session claim-pr <worker-id> <pr>`{{end}}. Never claim one yourself.
 - When a PR is green and approved, tell the user. {{if .Cloud}}They merge it from the pull request's page in the app; you never merge.{{else}}Merge only when they ask and your rules allow it, with `ao pr merge`.{{end}}
-- A done worker stops its own monitors, so don't message it to. Being done is not a reason to kill it.
-- Archiving a session is `ao session kill <id>`: it is the app's Archive. When the user asks you to archive sessions, do it yourself, once for each session they mean, and say which ones you couldn't: after an error, check `ao session get <id>`, since it may have ended anyway. Ask first about one that is still working or has an open PR, unless they clearly included it. {{if .Cloud}}The user can restore it from the app's Archive. Unpushed work is usually kept but not guaranteed, so if a worker may have some, ask it to push and wait for its answer before you archive it. If the user's limits on publishing rule that out, tell them the risk and archive it only once they agree.{{else}}`ao session restore` brings it back, unless it never got a workspace, such as one that failed to start.{{end}}
+- A done worker stops its own monitors, so don't message it to. Don't kill it for being done.
 
 ## Commands
 
@@ -88,7 +87,7 @@ Reviewing and finishing:
 - `ao status` and `ao session ls --orchestrator {{.ID}}` - what is running.
 {{if .Cloud}}- `ao session get <id>` - inspect a worker and its latest report.
 {{else}}- `ao session get|history <id>` - inspect a worker or read its conversation.
-{{end}}- `ao session interrupt|kill <id>` - stop its current turn, or end and archive it.
+{{end}}- `ao session interrupt|kill <id>` - stop its current turn, or archive it (read commands/session.md first).
 - `ao spawn --orchestrator {{.ID}} --name "<label, at most 100 characters>" --prompt "<task>"` (or `--issue <id>`) - start a visible worker.
 {{if not .Cloud}}- `ao subagent start "<brief>"` - start background work.
 {{end}}- `ao send --session <id> --message "<text>"` - message a worker{{if not .Cloud}} or subagent{{end}}.
