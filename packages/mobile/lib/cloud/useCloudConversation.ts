@@ -985,6 +985,13 @@ export function useCloudConversation(input: {
 		return done;
 	}, [client, orgId, sessionId, settingsScope]);
 	const shareModelForResume = useCallback(async () => {
+		if (useSessionSettings && session) {
+			const model = cloudSessionModel(session) ?? live?.chatSettings?.model ?? models.find((item) => item.default)?.id;
+			if (models.some((item) => item.id === model && item.unavailableReason)) {
+				throw new AoError("CLOUD_MODEL_UNAVAILABLE", "The session model is unavailable. Choose another model and try again.");
+			}
+			return;
+		}
 		if (lockedSettings || !ownSettings.model) return;
 		if (conflictingModel && !unavailableModel) {
 			throw new AoError("CLOUD_MODEL_CHANGED", "The shared model changed. Choose a model before resuming.");
@@ -1000,7 +1007,7 @@ export function useCloudConversation(input: {
 			setUnshared((pending) => pending?.settings === ownSettings ? undefined : pending);
 			setSettingsShareError(undefined);
 		}
-	}, [choice, conflictingModel, live?.chatSettings, lockedSettings, ownSettings, settingsScope, shareSettings, shareable, unavailableModel, unshared]);
+	}, [choice, conflictingModel, live?.chatSettings, lockedSettings, models, ownSettings, session, settingsScope, shareSettings, shareable, unavailableModel, unshared, useSessionSettings]);
 
 	// Shares the owner's choice until the server takes it: a refused write
 	// leaves everyone else on the old settings, so it is offered again, and the
