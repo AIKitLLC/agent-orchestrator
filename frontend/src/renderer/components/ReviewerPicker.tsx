@@ -108,7 +108,7 @@ export function ReviewerPicker({
 	const management = useAgentManagementMenu(needsSetup ? harness : undefined, hostId, cloudOrgId ? "cloud" : undefined);
 
 	// Cloud's list for a Cloud session's agent, else this computer's (as the chat box picks).
-	const cloudCatalogOptions = useCloudAgentCatalogOptions(cloudOrgId);
+	const cloudCatalogOptions = useCloudAgentCatalogOptions(cloudOrgId, open && !agentOnly);
 	const catalogQuery = useQuery({
 		...((cloudCatalogOptions(harness) ?? agentModelsQueryOptions(harness, projectId, hostId)) as ReturnType<typeof agentModelsQueryOptions>),
 		enabled: !agentOnly,

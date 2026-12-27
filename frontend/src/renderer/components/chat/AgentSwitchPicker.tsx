@@ -321,7 +321,8 @@ export function AgentModelPicker({
 	const pickerShortcut = pickerKeys ? (pickerKeys.every((key) => key.length === 1) ? pickerKeys.join("") : pickerKeys.join("+")) : undefined;
 	const { pending, onPendingChange, projectId, hostId } = agentSwitch;
 	const runningTurnInfo = activeTurn ?? agentSwitch.activeTurn;
-	const cloudCatalogOptions = useCloudAgentCatalogOptions(agentSwitch.cloudOrgId);
+	const [open, setOpen] = useState(false);
+	const cloudCatalogOptions = useCloudAgentCatalogOptions(agentSwitch.cloudOrgId, open);
 	// Each agent's model list: Cloud's for a Cloud task, else this computer's.
 	// Both resolve to the pickers' catalog shape (Cloud's through its select),
 	// which is all the queries below read.
@@ -384,7 +385,6 @@ export function AgentModelPicker({
 	// A Cloud picker (its models are the Cloud org's) manages the Cloud agents, even
 	// where the caller, like a new chat in a Cloud project, names no view.
 	const management = useAgentManagementMenu(undefined, hostId, agentSwitch.harnessView ?? (agentSwitch.cloudOrgId ? "cloud" : undefined));
-	const [open, setOpen] = useState(false);
 	const uncheckedTargets = useMemo(() => !readiness || choices || terminal ? [] : chatTargets.filter((id) => {
 		const agent = readiness.find((candidate) => candidate.id === id);
 		return id !== currentHarness && (!agent || agent.installation.state === "unknown" || agent.authentication.state === "unknown");
