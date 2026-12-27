@@ -397,6 +397,7 @@ export interface ApprovalDetail {
 	subjectKind?: ActivityKind;
 	/** ACP's tool category, retained for diagnostics and forward compatibility. */
 	toolKind?: string;
+	protocol?: string;
 }
 
 /** Provider-supplied recovery information carried by an error activity. */
