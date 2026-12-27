@@ -179,7 +179,7 @@ func requestLoggerWithCapture(log *slog.Logger, sink ports.EventSink, captureHTT
 					captureSentry := sentryobs.ShouldCaptureStatus(ww.Status())
 					if !captureSentry {
 						switch {
-						case sentryobs.IsFaultCode(errorCode):
+						case sentryobs.IsFault(errorCode, capErr):
 							captureSentry, category = true, "http_fault"
 						case sentryobs.IsServerTimeout(ww.Status(), capErr):
 							captureSentry, category = true, "http_timeout"
@@ -199,7 +199,7 @@ func requestLoggerWithCapture(log *slog.Logger, sink ports.EventSink, captureHTT
 					if captureSentry {
 						err := capErr
 						if err == nil {
-							err = fmt.Errorf("HTTP %d %s %s", ww.Status(), r.Method, path)
+							err = statusError(fmt.Sprintf("HTTP %d %s %s", ww.Status(), r.Method, path))
 						}
 						captureHTTPError(r.Context(), err, map[string]string{
 							"component":  "httpd",
@@ -212,6 +212,7 @@ func requestLoggerWithCapture(log *slog.Logger, sink ports.EventSink, captureHTT
 							"error_type": errorType,
 							"error_code": errorCode,
 							"area":       sentryobs.Area(capErr, errorCode),
+							"request_id": daemonRequestIDTag(r),
 						}, sentryFingerprint, route, captured.FailureSite)
 					}
 				}
@@ -234,14 +235,14 @@ func captureFaultCode(r *http.Request, status int, captured envelope.CapturedErr
 			errorCode = code
 		}
 	}
-	if !sentryobs.IsFaultCode(errorCode) {
+	if !sentryobs.IsFault(errorCode, captured.Err) {
 		return
 	}
 	route := telemetrymeta.RoutePattern(r)
 	path := route.String()
 	err := captured.Err
 	if err == nil {
-		err = fmt.Errorf("HTTP %d %s %s", status, r.Method, path)
+		err = statusError(fmt.Sprintf("HTTP %d %s %s", status, r.Method, path))
 	}
 	errorType := telemetrymeta.ErrorType(captured.Err)
 	captureHTTPError(r.Context(), err, map[string]string{
@@ -255,5 +256,23 @@ func captureFaultCode(r *http.Request, status int, captured envelope.CapturedErr
 		"error_type": errorType,
 		"error_code": errorCode,
 		"area":       sentryobs.Area(captured.Err, errorCode),
+		"request_id": daemonRequestIDTag(r),
 	}, telemetrymeta.Fingerprint("httpd", "http_request", r.Method, path, errorCode, captured.FailureSite.String()), route, captured.FailureSite)
+}
+
+// statusError stands in for a response that recorded no error. It stays
+// stackless on purpose: it is built in this deferred logger, so a stack would
+// name the logger instead of the handler failure site Sentry falls back to.
+type statusError string
+
+func (e statusError) Error() string { return string(e) }
+
+// daemonRequestIDTag returns the request id only when the daemon minted it.
+// chi keeps a client's X-Request-Id as the request id, and that value must
+// not link captures, however daemon-like it looks.
+func daemonRequestIDTag(r *http.Request) string {
+	if r.Header.Get(middleware.RequestIDHeader) != "" {
+		return ""
+	}
+	return sentryobs.RequestIDTag(middleware.GetReqID(r.Context()))
 }

@@ -1,7 +1,6 @@
 package controllers
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/access"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apispec"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/requestscope"
@@ -78,6 +78,21 @@ func senderName(r *http.Request, claimed, sessionID string) string {
 	}
 	name := []rune(strings.Join(strings.Fields(domain.SanitizeControlChars(claimed)), " "))
 	return string(name[:min(len(name), 60)])
+}
+
+func senderHost(r *http.Request, claimed *MessageSenderHost, sessionID string) domain.SenderHost {
+	if claimed == nil || sessionID != "" || access.CallerFrom(r.Context()).Kind == access.CallerToken {
+		return domain.SenderHost{}
+	}
+	clean := func(value string) string {
+		id := []rune(strings.TrimSpace(domain.SanitizeControlChars(value)))
+		return string(id[:min(len(id), 128)])
+	}
+	out := domain.SenderHost{HostID: clean(claimed.HostID), SessionID: clean(claimed.SessionID), ProjectID: clean(claimed.ProjectID)}
+	if out.HostID == "" || out.SessionID == "" {
+		return domain.SenderHost{}
+	}
+	return out
 }
 
 func pathValue(r *http.Request, name string) string {

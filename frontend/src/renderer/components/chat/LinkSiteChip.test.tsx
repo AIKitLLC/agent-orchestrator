@@ -1,8 +1,9 @@
-import { render as rtlRender, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { ChatLinkProvider, ChatMarkdown } from "./ChatMarkdown";
-import { linkSiteLabel } from "./LinkSiteChip";
+import { linkSiteLabel, SiteLinkChip } from "./LinkSiteChip";
+import { aoBridge } from "../../lib/bridge";
 import { TooltipProvider } from "../ui/tooltip";
 
 function render(ui: ReactElement) {
@@ -25,6 +26,21 @@ describe("linkSiteLabel", () => {
 	it("names a link by its site, or a local page by host and port", () => {
 		expect(linkSiteLabel("https://www.anthropic.com/legal")).toBe("anthropic.com");
 		expect(linkSiteLabel("http://localhost:3000/settings")).toBe("localhost:3000");
+	});
+});
+
+describe("SiteLinkChip", () => {
+	it("opens every click in the system browser and offers no other", () => {
+		const openExternal = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined);
+		render(<SiteLinkChip href="https://example.com/connect" />);
+		const link = screen.getByRole("link", { name: "https://example.com/connect" });
+		fireEvent.click(link);
+		fireEvent(link, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+		expect(openExternal.mock.calls).toEqual([["https://example.com/connect"], ["https://example.com/connect"]]);
+		fireEvent.contextMenu(link);
+		expect(screen.getByRole("menuitem", { name: "Open in external browser" })).toBeInTheDocument();
+		expect(screen.queryByRole("menuitem", { name: /Orchestrator Browser|AO Browser/ })).toBeNull();
+		openExternal.mockRestore();
 	});
 });
 
