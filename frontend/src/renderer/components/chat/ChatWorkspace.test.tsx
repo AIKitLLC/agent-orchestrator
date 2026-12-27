@@ -4676,6 +4676,14 @@ describe("ChatWorkspace timeline", () => {
 		rerender(<ChatWorkspace snapshot={next} />);
 		expect(log.querySelector('[data-chat-message-id="independent"]')).toHaveTextContent("Start at the pond.");
 
+		const edited = structuredClone(snapshot);
+		const changed = edited.items.find((item) => item.id === "steer");
+		if (changed?.kind === "activity") changed.detail = { ...changed.detail, answerEdited: true, text: "Start at the bridge instead." };
+		rerender(<ChatWorkspace snapshot={edited} />);
+		expect(log.querySelector("[data-history-answer]")?.textContent).toBe(text);
+		expect(log.textContent?.split(text)).toHaveLength(2);
+		expect(within(log).getByText("Start at the bridge instead.")).toBeVisible();
+
 		const withdrawn = structuredClone(snapshot);
 		const delivered = withdrawn.items.find((item) => item.id === "steer");
 		if (delivered?.kind === "activity" && delivered.detail) delivered.detail.deliveredBeforeDelete = true;
@@ -4712,6 +4720,11 @@ describe("ChatWorkspace timeline", () => {
 		rerender(<ChatWorkspace snapshot={{ ...snapshot, turns: [...snapshot.turns, { ...turn, state: "running", failureCode: undefined }],
 			items: [...snapshot.items, { ...original, delivery: "failed" }] }} />);
 		expect(log.querySelector('[data-chat-message-id="original"]')).toHaveTextContent("ACP");
+
+		rerender(<ChatWorkspace snapshot={{ ...snapshot, turns: [...snapshot.turns, { ...turn, state: "completed", failureCode: undefined }],
+			items: [...snapshot.items, { ...original, revision: 1, text: "Use the native protocol instead." }] }} />);
+		expect(log.querySelector("[data-history-answer]")).toHaveTextContent("ACP");
+		expect(within(log).getByText("Use the native protocol instead.")).toBeVisible();
 
 		const retried = structuredClone(failed);
 		retried.turns.push({ id: "retry", state: "completed", retryOfTurnId: turn.id, requestedAt: ask.createdAt });

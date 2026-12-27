@@ -3946,12 +3946,14 @@ function readableItems(snapshot: ConversationSnapshot, keepCards: boolean) {
 				return true;
 			}
 			if (item.turnId && (hidden ??= hiddenTimelineTurnIds(snapshot)).has(item.turnId)) return true;
+			const edited = item.kind === "message" ? item.revision > 0 : item.detail?.answerEdited;
+			if (edited) return true;
 			const response = question.inputResponse;
 			const answered = (question.status === "resolved" || question.status === "completed") && response?.action === "accept"
 				&& givenAnswers(historyFields(question), response.content).length > 0;
 			const delivered = item.kind === "message"
-				? item.revision === 0 && turn?.state !== "failed" && (!item.delivery || item.delivery === "accepted")
-				: item.status === "completed" && !item.detail?.pending && !item.detail?.answerEdited && !item.detail?.deliveredBeforeDelete;
+				? turn?.state !== "failed" && (!item.delivery || item.delivery === "accepted")
+				: item.status === "completed" && !item.detail?.pending && !item.detail?.deliveredBeforeDelete;
 			if (answered && delivered) {
 				if (locations.get(id)?.kind !== "message") {
 					if (keepCards && cardQuestions(question, snapshot.harness, "show")) locations.set(id, { kind: "card", item });
