@@ -274,7 +274,9 @@ export function useCloudConversation(input: {
 	const [eventsLoaded, setEventsLoaded] = useState(() => Boolean(chatKey && retainedCloudChat(chatKey)));
 	const [loadingOlder, setLoadingOlder] = useState(false);
 	const [olderFailure, setOlderFailure] = useState<{ chatKey?: string; message: string } | undefined>(undefined);
-	const [error, setError] = useState<string | null>(null);
+	const [sessionError, setSessionError] = useState<string | null>(null);
+	const [eventsError, setEventsError] = useState<string | null>(null);
+	const error = sessionError ?? eventsError;
 	const harness = session?.harness;
 	const terminated = Boolean(session?.isTerminated);
 	const catalogKey = orgId && session && listsModels(harness) ? sessionCatalogKey(orgId, sessionId, session.workerEpoch, harness) : undefined;
@@ -361,7 +363,8 @@ export function useCloudConversation(input: {
 		setEvents(held?.events ?? []);
 		setHistory(held?.history);
 		setEventsLoaded(Boolean(held));
-		setError(null);
+		setSessionError(null);
+		setEventsError(null);
 		setWake({ phase: "idle" });
 		resumed.current = false;
 		nudged.current = false;
@@ -416,10 +419,10 @@ export function useCloudConversation(input: {
 			if (sessionKeyRef.current !== requested || ticket < sessionApplied.current) return;
 			sessionApplied.current = ticket;
 			setSession(next);
-			setError(null);
+			setSessionError(null);
 		} catch (cause) {
 			if (sessionKeyRef.current !== requested || ticket < sessionApplied.current) return;
-			setError(cloudErrorMessage(cause));
+			setSessionError(cloudErrorMessage(cause));
 		}
 	}, [client, orgId, sessionId]);
 
@@ -441,9 +444,10 @@ export function useCloudConversation(input: {
 				const merged = mergeCloudEvents(eventsRef.current, read.events);
 				if (merged !== eventsRef.current) hold(chatKey, merged, historyRef.current);
 			}
+			setEventsError(null);
 			setEventsLoaded(true);
 		} catch (cause) {
-			setError(cloudErrorMessage(cause));
+			if (own === generation.current) setEventsError(cloudErrorMessage(cause));
 		} finally {
 			loadingEvents.current = false;
 		}
@@ -683,7 +687,7 @@ export function useCloudConversation(input: {
 		return () => clearTimeout(timer);
 	}, [events, steerClock]);
 
-	const { shown, error: branchesError } = useShownCloudChat({ client, orgId, sessionId, chatKey, events, active });
+	const { shown, error: branchesError, retry: retryBranches } = useShownCloudChat({ client, orgId, sessionId, chatKey, events, active });
 	const hiddenTurnIds = shown?.hiddenTurnIds;
 	const conversation = useMemo(() => {
 		if (!session || !eventsLoaded || !shown) return null;
@@ -983,8 +987,8 @@ export function useCloudConversation(input: {
 	const loadOlderPage = useCallback(() => loadOlder(), [loadOlder]);
 
 	const refresh = useCallback(async () => {
-		await Promise.all([loadSession(), loadEvents()]);
-	}, [loadEvents, loadSession]);
+		await Promise.all([loadSession(), loadEvents(), retryBranches()]);
+	}, [loadEvents, loadSession, retryBranches]);
 
 	// Retry recovers with the request the failure calls for (lib/cloud/recovery).
 	const retryStartup = useCallback(async () => {
