@@ -1,3 +1,4 @@
+import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
 import { cloudAttachmentReference } from "../../lib/cloud-attachments";
 import { formatArtifactCommentsWithMessage, parseArtifactCommentMessage } from "../../../shared/artifact-comment-batch";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
@@ -4655,7 +4656,7 @@ describe("ChatWorkspace timeline", () => {
 	it("pairs a late steer with its question and keeps independent and unlinked messages", () => {
 		const snapshot = withUserInput("resolved");
 		const ask = snapshot.items.find((item) => item.id === "input-1");
-		if (!ask || ask.kind !== "activity") throw new Error("missing question");
+		if (!ask || ask.kind !== "activity") throw new AoError("CHAT_QUESTION_FIXTURE_MISSING", "missing question");
 		const text = "Start at the pond.\nFinish at the bridge.";
 		ask.inputResponse = { action: "accept", content: { question_0_custom: text } };
 		snapshot.turns[0] = { ...snapshot.turns[0], state: "failed" };
@@ -4698,7 +4699,7 @@ describe("ChatWorkspace timeline", () => {
 	it("keeps an undelivered answer visible and shows it once when a retry replaces the failed turn", () => {
 		const snapshot = withUserInput("resolved");
 		const ask = snapshot.items.find((item) => item.id === "input-1");
-		if (!ask || ask.kind !== "activity") throw new Error("missing question");
+		if (!ask || ask.kind !== "activity") throw new AoError("CHAT_QUESTION_FIXTURE_MISSING", "missing question");
 		ask.inputResponse = { action: "accept", content: { question_0: "acp" } };
 		const original: ConversationMessage = { ...humanMessage("ACP"), id: "original", turnId: "attempt", sequence: 101, revision: 0, clientMessageId: "input-answer:input-1" };
 		const turn: ConversationTurn = { id: "attempt", state: "failed", failureCode: "auth_required", requestedAt: ask.createdAt };

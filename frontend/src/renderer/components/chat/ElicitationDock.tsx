@@ -5,11 +5,11 @@ import { aoBridge } from "../../lib/bridge";
 import { cn } from "../../lib/utils";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { AnsweredQuestions, cardQuestions, PickBox } from "./BotQuestionCard";
-import { BubbleReplies, humanBubbleClass, MessageTimestamp } from "./ChatTimelineItems";
+import { BubbleReplies, humanBubbleClass, HumanMessage, MessageTimestamp, SteerMessage } from "./ChatTimelineItems";
 import { CopyButton } from "./CopyButton";
 import { forgetQuestionDraft, keepQuestionDraft, questionDraft } from "./questionDrafts";
 import { REPLY_BUBBLE_CLASS } from "./chatBubble";
-import type { ConversationActivity } from "../../types/conversation";
+import type { ConversationActivity, ConversationItem } from "../../types/conversation";
 import { Button } from "../ui/button";
 import { CloseButton } from "../ui/close-button";
 import { Input } from "../ui/input";
@@ -93,10 +93,22 @@ export function ElicitationDock({
 export const HISTORY_ACTIONS_CLASS = "flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-normal ease-out focus-within:opacity-100 group-hover/part:opacity-100 motion-reduce:transition-none";
 
 export const QueuedAnswers = createContext<ReadonlySet<string>>(new Set());
-export type AnswerLocation = "message" | { cancelled: string };
+export type AnswerLocation = { kind: "message" } | { kind: "cancelled"; text: string } | { kind: "card"; item: ConversationItem };
 export const AnswerLocations = createContext<ReadonlyMap<string, AnswerLocation> | undefined>(undefined);
 
-export function ElicitationHistory({ activity, harness }: { activity: ConversationActivity; harness?: string }) {
+export function historyFields(activity: ConversationActivity): PropertyEntry[] {
+	if (activity.detail?.schema || activity.detail?.inputMode === "url") return Object.entries(activity.detail.schema?.properties ?? {});
+	return Object.entries(activity.inputResponse?.content ?? {}).flatMap(([name, value]): PropertyEntry[] =>
+		typeof value === "string" || typeof value === "number" || typeof value === "boolean" || (Array.isArray(value) && value.every((part) => typeof part === "string"))
+			? [[name, {}]] : []);
+}
+
+export function ElicitationHistory({ activity, harness, sessionId, apiBaseUrl }: {
+	activity: ConversationActivity;
+	harness?: string;
+	sessionId?: string;
+	apiBaseUrl?: string | null;
+}) {
 	const { t } = useTranslation();
 	const bubbles = useContext(BubbleReplies);
 	const location = useContext(AnswerLocations)?.get(activity.requestId ?? "");
@@ -108,7 +120,7 @@ export function ElicitationHistory({ activity, harness }: { activity: Conversati
 			: response?.action === "decline" ? "Skipped"
 				: answered ? "Answered" : "Question closed";
 	const schema = activity.detail?.schema;
-	const properties = Object.entries(schema?.properties ?? {});
+	const properties = historyFields(activity);
 	const form = questionForm(properties, harness);
 	const groups = form?.groups;
 	const message = activity.detail?.message ?? schema?.title ?? activity.summary;
@@ -120,7 +132,17 @@ export function ElicitationHistory({ activity, harness }: { activity: Conversati
 	// In a bubbles chat (a bot's) the question reads as the bot's bubble and the
 	// answer as the user's, as if both had been said in the conversation.
 	if (bubbles && cardQuestions(activity, harness, "show")) {
-		return <AnsweredQuestions activity={activity} harness={harness} content={content} ending={outcome === "Question closed" ? t("bots.question.unanswered") : outcome} />;
+		const card = <AnsweredQuestions activity={activity} harness={harness} content={content} ending={outcome === "Question closed" ? t("bots.question.unanswered") : outcome} />;
+		if (location?.kind !== "card" || !sessionId) return card;
+		const delivered = location.item;
+		return (
+			<div className="space-y-3">
+				{card}
+				{delivered.kind === "message"
+					? <HumanMessage message={delivered} sessionId={sessionId} apiBaseUrl={apiBaseUrl} />
+					: <SteerMessage activity={delivered} sessionId={sessionId} apiBaseUrl={apiBaseUrl} />}
+			</div>
+		);
 	}
 	const asked: { key: string; prompt: string; fields: PropertyEntry[]; labelled: boolean }[] = form && groups
 		? groups.flatMap((group) => (group[0] ? [{ key: group[0][0], prompt: questionFormPrompt(form, group[0], activity.detail?.message), fields: group, labelled: false }] : []))
@@ -173,7 +195,7 @@ export function ElicitationHistory({ activity, harness }: { activity: Conversati
 		);
 	}
 
-	const showReplies = !location && givenAnswers(properties, content).length > 0;
+	const showReplies = (!location || location.kind === "card") && givenAnswers(properties, content).length > 0;
 	const ending = (
 		<p data-history-ending="" className="text-caption text-muted-foreground">
 			{outcome === "Question closed" || showsAnswers ? t("bots.question.unanswered") : outcome}
@@ -192,7 +214,7 @@ export function ElicitationHistory({ activity, harness }: { activity: Conversati
 						) : null}
 						{showReplies && answers.length > 0 ? (
 							<div data-history-answer="" className={cn(humanBubbleClass(), "ml-auto space-y-1 whitespace-pre-wrap")}>
-								{form ? answers.map(([name, property]) => (
+								{form || (!schema && fields.length === 1) ? answers.map(([name, property]) => (
 									<p key={name}>{answerText(property, content?.[name])}</p>
 								)) : (
 									<dl className="space-y-2">
@@ -210,9 +232,9 @@ export function ElicitationHistory({ activity, harness }: { activity: Conversati
 				);
 			})}
 			{!showReplies && !location ? ending : null}
-			{location && location !== "message" ? (
+			{location?.kind === "cancelled" ? (
 				<div className="space-y-1">
-					<div data-history-answer="" className={cn(humanBubbleClass(true), "ml-auto whitespace-pre-wrap")}>{location.cancelled}</div>
+					<div data-history-answer="" className={cn(humanBubbleClass(true), "ml-auto whitespace-pre-wrap")}>{location.text}</div>
 					<p className="text-right text-caption text-muted-foreground">{t("chat.action.status.cancelled")}</p>
 				</div>
 			) : null}
