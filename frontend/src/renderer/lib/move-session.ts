@@ -444,7 +444,7 @@ export async function moveSession(
 		try {
 			const completed = await deps.source.POST("/api/v1/sessions/{sessionId}/move/complete", {
 				...path,
-				body: { moveId, orgId: target.orgId, sessionId: cloudSessionId },
+				body: { moveId, orgId: target.orgId, projectId: request.projectId, sessionId: cloudSessionId },
 			});
 			if (completed.error) completeError = apiErrorMessage(completed.error, "Could not mark the session as moved");
 		} catch (error) {
