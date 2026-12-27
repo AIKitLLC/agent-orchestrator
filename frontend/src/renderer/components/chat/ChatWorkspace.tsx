@@ -3926,8 +3926,8 @@ function readableItems(snapshot: ConversationSnapshot, keepCards: boolean) {
 	const locations = new Map<string, AnswerLocation>();
 	const questions = new Map<string, ConversationActivity>();
 	const turns = new Map(snapshot.turns.map((turn) => [turn.id, turn]));
+	let hidden: Set<string> | undefined;
 	if (!keepCards) {
-		let hidden: Set<string> | undefined;
 		for (const item of snapshot.items) {
 			if (item.kind !== "activity" || item.activityKind !== "user_input" || !item.requestId || item.status === "pending") continue;
 			if (item.turnId && (turns.get(item.turnId)?.rolledBack || (hidden ??= hiddenTimelineTurnIds(snapshot)).has(item.turnId))) continue;
@@ -3944,6 +3944,7 @@ function readableItems(snapshot: ConversationSnapshot, keepCards: boolean) {
 				if (!locations.has(id) && question.inputResponse?.action === "accept") locations.set(id, { cancelled: item.text });
 				return true;
 			}
+			if (item.turnId && (hidden ??= hiddenTimelineTurnIds(snapshot)).has(item.turnId)) return true;
 			const response = question.inputResponse;
 			const answered = (question.status === "resolved" || question.status === "completed") && response?.action === "accept"
 				&& givenAnswers(Object.entries(question.detail?.schema?.properties ?? {}), response.content).length > 0;

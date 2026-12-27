@@ -5705,6 +5705,16 @@ AssertionError: expected refusal telemetry to match
 			base(2, "chat.input_requested", { turnId: "turn-1", requestId: "q-2", mode: "form", message: "Which database?", schema: { type: "object", properties: { db: { type: "string" } } } }),
 			base(3, "chat.input_resolved", { turnId: "turn-1", requestId: "q-2", action: "accept", content: { db: "pg" } })] as CloudCpClientEvent[];
 		expect(input(form)).toMatchObject({ status: "resolved", inputResponse: { action: "accept", content: { db: "pg" } } });
+		const clientMessageId = "input-answer:q-2";
+		const replay = toSnapshot(session, [...form,
+			base(4, "chat.user_message", { turnId: "answer", clientMessageId, text: "pg" }),
+			base(5, "chat.user_message_edited", { turnId: "answer", text: "sqlite" }),
+			base(6, "chat.turn_steered", { turnId: "turn-1", queuedTurnId: "answer", clientMessageId, text: "sqlite" }),
+			base(7, "chat.turn_interrupted", { turnId: "answer", reason: "steered" }),
+			base(8, "chat.turn_failed", { turnId: "turn-1" }),
+		] as CloudCpClientEvent[]);
+		expect(replay.items.find((item) => item.kind === "activity" && item.detail?.event === "steer"))
+			.toMatchObject({ detail: { clientMessageId, text: "sqlite", answerEdited: true } });
 		// A worker that stopped waiting resolves it as cancelled; no answer is kept.
 		expect(input([...asked, base(3, "chat.input_resolved", { turnId: "turn-1", requestId: "q-1", action: "cancel" })] as CloudCpClientEvent[]))
 			.toEqual(expect.objectContaining({ status: "resolved", inputResponse: { action: "cancel" } }));

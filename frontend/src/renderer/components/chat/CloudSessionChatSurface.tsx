@@ -2085,13 +2085,16 @@ export function toSnapshot(session: WorkspaceSession, events: CloudCpClientEvent
 			// A steer of only files names them in its text, for a client that shows text alone.
 			const steerText = attachments.length > 0 && payload.displayText === "" ? "" : text ?? "";
 			const queuedTurnID = queuedSteerTurnID(event);
-			const sentId = queuedTurnID ? sentIds?.get(queuedTurnID) : undefined;
+			const queued = queuedTurnID ? humanMessages.get(queuedTurnID) : undefined;
+			const answer = queued?.clientMessageId?.startsWith(INPUT_ANSWER_PREFIX) ? queued : undefined;
+			const sentId = answer?.clientMessageId ?? (queuedTurnID ? sentIds?.get(queuedTurnID) : undefined);
 			const steerAside = steerMentions.asideId ?? (typeof clientMessageID === "string" ? steerAsides.get(clientMessageID) : undefined);
 			items.push({
 				kind: "activity", id: `cloud-steer-${sentId ?? steer ?? event.sequence}`, turnId: turnID, sequence: event.sequence,
 				revision: 1, activityKind: "system", status: "completed", summary: `Steered: ${text ?? ""}`,
 				detail: {
 					event: "steer", text: steerText, ...(attachments.length > 0 ? { cloudAttachments: attachments } : {}), ...steerOrigin(payload), clientMessageId: sentId ?? (typeof clientMessageID === "string" ? clientMessageID : undefined),
+					...(answer && answer.revision > 0 ? { answerEdited: true } : {}),
 					// Deleted while the agent was taking it: it got the message anyway.
 					...(payload.deleteRequested === true ? { deliveredBeforeDelete: true } : {}),
 					...steerMentions, ...(steerAside ? { asideId: steerAside } : {}),

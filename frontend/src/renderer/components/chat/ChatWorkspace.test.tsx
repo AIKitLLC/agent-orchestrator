@@ -4652,7 +4652,7 @@ describe("ChatWorkspace timeline", () => {
 		expect(history.queryByRole("button")).not.toBeInTheDocument();
 	});
 
-	it("pairs a late steer with its question and keeps independent and undelivered messages", () => {
+	it("pairs a late steer with its question and keeps independent and unlinked messages", () => {
 		const snapshot = withUserInput("resolved");
 		const ask = snapshot.items.find((item) => item.id === "input-1");
 		if (!ask || ask.kind !== "activity") throw new Error("missing question");
@@ -4670,24 +4670,53 @@ describe("ChatWorkspace timeline", () => {
 		expect(log.textContent?.split(text)).toHaveLength(2);
 
 		const next = structuredClone(snapshot);
-		next.turns.push({ ...next.turns[0], id: "turn-2", state: "completed" });
-		next.items.push({ kind: "message", id: "independent", turnId: "turn-2", sequence: 103, revision: 0, role: "user", origin: "human",
-			text, streaming: false, clientMessageId: "another-message", createdAt: ask.createdAt });
+		next.turns.push({ id: "independent-turn", state: "completed", requestedAt: ask.createdAt });
+		next.items.push({ ...humanMessage(text), id: "independent", turnId: "independent-turn", sequence: 103, revision: 0, clientMessageId: "another-message" });
 		rerender(<ChatWorkspace snapshot={next} />);
 		expect(log.querySelector('[data-chat-message-id="independent"]')).toHaveTextContent("Start at the pond.");
-		const failed = structuredClone(next);
-		failed.turns.push({ ...next.turns[0], id: "turn-3", state: "failed" });
-		failed.items.push({ kind: "message", id: "undelivered", turnId: "turn-3", sequence: 104, revision: 0, role: "user", origin: "human",
-			text: "ACP", streaming: false, clientMessageId: "input-answer:retry:1:input-2", delivery: "failed", createdAt: ask.createdAt });
-		rerender(<ChatWorkspace snapshot={failed} />);
-		expect(log.querySelector('[data-chat-message-id="undelivered"]')).toHaveTextContent("ACP");
-		expect(within(log).getAllByText("ACP")).toHaveLength(1);
+
+		const unlinked = structuredClone(snapshot);
+		const steer = unlinked.items.find((item) => item.id === "steer");
+		if (steer?.kind === "activity") delete steer.detail?.clientMessageId;
+		rerender(<ChatWorkspace snapshot={unlinked} />);
+		expect(log.textContent?.split(text)).toHaveLength(3);
 
 		const legacy = structuredClone(snapshot);
 		const question = legacy.items.find((item) => item.id === "input-1");
 		if (question?.kind === "activity") delete question.inputResponse;
 		rerender(<ChatWorkspace snapshot={legacy} />);
 		expect(log.textContent?.split(text)).toHaveLength(2);
+	});
+
+	it("keeps an undelivered answer visible and shows it once when a retry replaces the failed turn", () => {
+		const snapshot = withUserInput("resolved");
+		const ask = snapshot.items.find((item) => item.id === "input-1");
+		if (!ask || ask.kind !== "activity") throw new Error("missing question");
+		ask.inputResponse = { action: "accept", content: { question_0: "acp" } };
+		const original: ConversationMessage = { ...humanMessage("ACP"), id: "original", turnId: "attempt", sequence: 101, revision: 0, clientMessageId: "input-answer:input-1" };
+		const turn: ConversationTurn = { id: "attempt", state: "failed", failureCode: "auth_required", requestedAt: ask.createdAt };
+		const failed = { ...snapshot, turns: [...snapshot.turns, turn], items: [...snapshot.items, original] };
+		const { rerender } = render(<ChatWorkspace snapshot={failed} />);
+		const log = screen.getByRole("log", { name: "Conversation" });
+		expect(log.querySelector('[data-chat-message-id="original"]')).toHaveTextContent("ACP");
+		expect(within(log).getAllByText("ACP")).toHaveLength(1);
+
+		rerender(<ChatWorkspace snapshot={{ ...snapshot, turns: [...snapshot.turns, { ...turn, state: "running", failureCode: undefined }],
+			items: [...snapshot.items, { ...original, delivery: "failed" }] }} />);
+		expect(log.querySelector('[data-chat-message-id="original"]')).toHaveTextContent("ACP");
+
+		const retried = structuredClone(failed);
+		retried.turns.push({ id: "retry", state: "completed", retryOfTurnId: turn.id, requestedAt: ask.createdAt });
+		retried.items.push({ ...original, id: "resent", turnId: "retry", sequence: 102, clientMessageId: "input-answer:retry:1:input-1", delivery: "accepted" });
+		rerender(<ChatWorkspace snapshot={retried} />);
+		expect(log.querySelector("[data-history-answer]")).toHaveTextContent("ACP");
+		expect(within(log).getAllByText("ACP")).toHaveLength(1);
+
+		const worked = structuredClone(retried);
+		worked.turns.find((entry) => entry.id === turn.id)!.artifacts = [{ path: "guide.md", status: "added" }];
+		rerender(<ChatWorkspace snapshot={worked} />);
+		expect(log.querySelector('[data-chat-message-id="original"]')).toHaveTextContent("ACP");
+		expect(within(log).getAllByText("ACP")).toHaveLength(1);
 	});
 
 	it("retains the earlier reply when the agent asks another question in the same turn", () => {
