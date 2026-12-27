@@ -6,7 +6,7 @@ import type { ChatImage, ChatResource } from "./types";
 
 export type ComposerAttachment =
 	| { id: string; kind: "image"; name: string; bytes: number; image: ChatImage }
-	| { id: string; kind: "resource"; name: string; bytes: number; resource: ChatResource };
+	| { id: string; kind: "resource"; name: string; bytes: number; resource: ChatResource; video?: { poster: string | null; seconds: number | null } };
 
 /** A session's unsent attachments, and what the last pick had to say about them. */
 export type ComposerAttachmentState = { items: readonly ComposerAttachment[]; notice?: string };
@@ -118,13 +118,13 @@ export function removeComposerAttachment(key: string, id: string): void {
 
 /**
  * What the composer's tray draws for each attachment: a photo from its own
- * bytes, anything else by name. Each data URI copies the whole photo, so
+ * bytes, a video from its first frame, anything else by name. Each data URI copies the whole photo, so
  * callers memoize this on the attachments rather than building it per render.
  */
 export function composerTrayItems(items: readonly ComposerAttachment[]): ComposerTrayItem[] {
 	return items.map((item) => item.kind === "image"
 		? { key: item.id, name: item.name, previewUri: `data:${item.image.mimeType};base64,${item.image.data}` }
-		: { key: item.id, name: item.name });
+		: { key: item.id, name: item.name, ...(item.video ? { previewUri: item.video.poster ?? undefined, video: { seconds: item.video.seconds } } : {}) });
 }
 
 /**

@@ -88,7 +88,7 @@ import { ReplyPreview } from "./ReplyPreview";
 import { decodeResponseDraft, encodeResponseDraft, responseReplyText, responseExcerpts, isChatExcerpt, type ResponseQuote, type ResponseQuoteRequest } from "./responseQuotes";
 import { afterDraftWrites, deliveryUncertain } from "./pendingSend";
 import { composerTrayItems, forgetComposerAttachments, forgetRetriedAttachments, readComposerAttachments, restorePastedText, removeComposerAttachment, updateComposerAttachments, useComposerAttachments, type ComposerAttachment as Attachment } from "./composerAttachments";
-import { attachComposerImages, MAX_ATTACHMENTS } from "./composerImages";
+import { attachComposerImages, attachPickedMedia, MAX_ATTACHMENTS } from "./composerImages";
 import { COMPOSER_MAX_CHARS, longPasteIn, pastedTextAttachment } from "./longPaste";
 import { useComposerDraftSignal } from "./useComposerDraftSignal";
 import { useImagePaste } from "./useImagePaste";
@@ -882,7 +882,7 @@ function Composer({
 				? await takeAttachmentPhoto({ base64: true })
 				: await pickAttachmentPhotos({ base64: true, selectionLimit: 4 });
 			if (!assets) return;
-			attachComposerImages(key, assets);
+			attachPickedMedia(key, assets, fileUploads?.maxBytes);
 		} catch (cause) {
 			const notice = userFacingError(cause, source === "camera" ? "Couldn't open the camera." : "Couldn't open your photo library.");
 			updateComposerAttachments(key, (current) => ({ items: current.items, notice }));

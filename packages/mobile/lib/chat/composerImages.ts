@@ -1,5 +1,6 @@
 import { sniffImageMimeType } from "../imageMime";
-import { updateComposerAttachments } from "./composerAttachments";
+import { updateComposerAttachments, type ComposerAttachment } from "./composerAttachments";
+import { isPickedVideo, MAX_VIDEO_BYTES, videoTooLarge, type PickedVideo } from "./pickedVideo";
 import type { ChatImage } from "./types";
 
 export const MAX_ATTACHMENTS = 8;
@@ -68,8 +69,44 @@ export function attachComposerImages(key: string, assets: readonly ComposerImage
 		const accepted = acceptImageAssets(current.items, assets);
 		added = accepted.added.length;
 		const skipped = overflow ? OVERFLOW_NOTICES[overflow] : undefined;
-		const notice = skipped && !accepted.error?.includes(skipped) ? [accepted.error, skipped].filter(Boolean).join(" ") : accepted.error;
-		return { items: [...current.items, ...accepted.added], notice };
+		return { items: [...current.items, ...accepted.added], notice: joinNotices(accepted.error, skipped) };
 	});
 	return added > 0;
+}
+
+function acceptVideos(count: number, videos: readonly PickedVideo[], maxBytes: number, now = Date.now()): { added: ComposerAttachment[]; error?: string } {
+	const errors = new Set<string>();
+	const added: ComposerAttachment[] = [];
+	for (const video of videos) {
+		if (video.bytes > maxBytes) { errors.add(videoTooLarge(maxBytes)); continue; }
+		if (count + added.length >= MAX_ATTACHMENTS) { errors.add(`You can attach up to ${MAX_ATTACHMENTS} items.`); break; }
+		added.push({
+			id: `${video.uri}-${now}`,
+			kind: "resource",
+			name: video.fileName,
+			bytes: video.bytes,
+			resource: { uri: video.uri, name: video.fileName, mimeType: video.mimeType },
+			video: { poster: video.poster, seconds: video.seconds },
+		});
+	}
+	return { added, error: errors.size ? [...errors].join(" ") : undefined };
+}
+
+/**
+ * Adds what was picked in Photos to a session's stored attachments: photos
+ * through the same gate as a paste, and videos as files, up to `uploadLimit`
+ * each where the session takes less than MAX_VIDEO_BYTES.
+ */
+export function attachPickedMedia(key: string, assets: readonly (ComposerImageAsset | PickedVideo)[], uploadLimit = MAX_VIDEO_BYTES): void {
+	attachComposerImages(key, assets.filter((asset): asset is ComposerImageAsset => !isPickedVideo(asset)));
+	const videos = assets.filter(isPickedVideo);
+	if (!videos.length) return;
+	updateComposerAttachments(key, (current) => {
+		const accepted = acceptVideos(current.items.length, videos, Math.min(uploadLimit, MAX_VIDEO_BYTES));
+		return { items: [...current.items, ...accepted.added], notice: joinNotices(current.notice, accepted.error) };
+	});
+}
+
+function joinNotices(first: string | undefined, second: string | undefined): string | undefined {
+	return second && !first?.includes(second) ? [first, second].filter(Boolean).join(" ") : first;
 }
