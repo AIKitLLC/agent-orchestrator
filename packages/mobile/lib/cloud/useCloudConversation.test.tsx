@@ -1055,6 +1055,24 @@ describe("a shared session's owner-set settings", () => {
 		expect(client.setSessionChatSettings).not.toHaveBeenCalled();
 	});
 
+	it("waits for a successful Plan save and never republishes older policy on Resume", async () => {
+		const client = withSettings();
+		const save = Promise.withResolvers<object>();
+		client.setSessionChatSettings.mockReturnValueOnce(save.promise);
+		await open(client);
+		await settle();
+		act(() => streams.onLive?.(live({ canConfigure: true, chatSettings: { model: "original", mode: "standard" } })));
+		await act(async () => chat.chooseSettings({ model: "local", plan: true }));
+		const resumed = vi.fn();
+		const waiting = chat.shareModelForResume().then(resumed);
+		await act(async () => { await Promise.resolve(); });
+		expect(resumed).not.toHaveBeenCalled();
+		await act(async () => { save.resolve({ chatSettings: { model: "local", mode: "read-only" } }); await waiting; });
+		expect(client.setSessionChatSettings).toHaveBeenCalledExactlyOnceWith("org", "s1", { model: "local", mode: "read-only" });
+		await chat.shareModelForResume();
+		expect(client.setSessionChatSettings).toHaveBeenCalledTimes(1);
+	});
+
 	it("keeps a failed Plan change pending when Resume saved only the model", async () => {
 		vi.useFakeTimers();
 		const client = withSettings();

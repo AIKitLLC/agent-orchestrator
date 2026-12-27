@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { randomUUID } from "expo-crypto";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { AoError } from "../../../shared/telemetry/ao-error";
 import { shouldPoll } from "../appStatePoll";
@@ -142,8 +142,8 @@ function writeSettings(key: string, settings: CloudTurnSettings): Promise<void> 
  * find it unclaimed and copy it to both agents.
  */
 const settingsReads = new Map<string, Promise<unknown>>();
-type SettingsWriter = { account: number; scope: string };
-const settingsShares = new Map<string, { writer: SettingsWriter; key: string; done: Promise<void> }>();
+type SettingsWriter = { account: number; scope: string; confirmed?: CloudSessionChatSettings };
+const settingsShares = new Map<string, { writer: SettingsWriter; key: string; done: Promise<CloudSessionChatSettings> }>();
 
 function readSettings(orgId: string, sessionId: string, harness: string): Promise<CloudTurnSettings> {
 	const legacyKey = legacySettingsKey(orgId, sessionId);
@@ -949,21 +949,26 @@ export function useCloudConversation(input: {
 	}, [canConfigure, choice, conflictingModel, harness, holdKey, lockedSettings, models, orgId, ownSettings, session, sessionId, settingsScope]);
 
 	const unavailableNow = useRef(unavailableModel);
-	unavailableNow.current = unavailableModel;
+	useLayoutEffect(() => { unavailableNow.current = unavailableModel; }, [unavailableModel]);
 	const writer = useRef<SettingsWriter | undefined>(undefined);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!canConfigure) return;
 		writer.current = { account: catalogAccount(), scope: settingsScope };
 		return () => { writer.current = undefined; };
 	}, [canConfigure, settingsScope]);
 
-	const shareSettings = useCallback((shared: CloudSessionChatSettings) => {
+	const { model: liveModel, approvalMode, mode, reasoningEffort, fastMode } = live?.chatSettings ?? {};
+	useLayoutEffect(() => {
+		if (writer.current) writer.current.confirmed = { model: liveModel, approvalMode, mode, reasoningEffort, fastMode };
+	}, [canConfigure, settingsScope, liveModel, approvalMode, mode, reasoningEffort, fastMode]);
+
+	const shareSettings = useCallback((shared: CloudSessionChatSettings, resumeOrder?: number) => {
 		const owner = writer.current;
 		if (!orgId || !owner || owner.scope !== settingsScope) {
 			return Promise.reject(new AoError("CLOUD_SETTINGS_PENDING", "Waiting for session permissions. Try again shortly."));
 		}
 		const session = JSON.stringify([owner.account, orgId, sessionId]);
-		const key = JSON.stringify(shared);
+		const key = JSON.stringify([shared, resumeOrder]);
 		const previous = settingsShares.get(session);
 		if (previous?.writer === owner && previous.key === key) return previous.done;
 		const write = async () => {
@@ -977,8 +982,17 @@ export function useCloudConversation(input: {
 				}
 			};
 			check();
-			await client.setSessionChatSettings(orgId, sessionId, shared);
+			let published = shared;
+			if (resumeOrder !== undefined) {
+				if (resumeOrder !== choices.current) throw new AoError("CLOUD_MODEL_CHANGED", "The model changed. Check the selection and resume again.");
+				const current = owner.confirmed;
+				if (current && current.model === shared.model) return current;
+				published = { ...shared, approvalMode: current?.approvalMode, mode: current?.mode };
+			}
+			const result = await client.setSessionChatSettings(orgId, sessionId, published);
 			check();
+			owner.confirmed = result.chatSettings ?? published;
+			return owner.confirmed;
 		};
 		const done = write().finally(() => {
 			if (settingsShares.get(session)?.done === done) settingsShares.delete(session);
@@ -1003,12 +1017,12 @@ export function useCloudConversation(input: {
 		if (choice?.restored && live?.chatSettings?.model === ownSettings.model && !unavailableModel) return;
 		const order = choices.current;
 		const shared = shareable(ownSettings);
-		const published = { ...shared, approvalMode: live?.chatSettings?.approvalMode, mode: live?.chatSettings?.mode };
-		await shareSettings(published);
-		if (order !== choices.current || settingsOwner.current !== settingsScope) {
+		const published = await shareSettings(shared, order);
+		if (order !== choices.current || settingsOwner.current !== settingsScope || published.model !== shared.model) {
 			throw new AoError("CLOUD_MODEL_CHANGED", "The model changed. Check the selection and resume again.");
 		}
-		if (unshared?.settings === ownSettings && shared.approvalMode === published.approvalMode && shared.mode === published.mode) {
+		if (unshared?.settings === ownSettings && shared.approvalMode === published.approvalMode && shared.mode === published.mode
+			&& shared.reasoningEffort === published.reasoningEffort && shared.fastMode === published.fastMode) {
 			setUnshared((pending) => pending?.settings === ownSettings ? undefined : pending);
 			setSettingsShareError(undefined);
 		}
