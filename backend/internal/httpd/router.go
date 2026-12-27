@@ -4,6 +4,7 @@ package httpd
 
 import (
 	"context"
+	"crypto/hmac"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -40,6 +41,7 @@ type shutdownRequest struct {
 // ControlDeps carries the daemon-control hooks the router exposes, such as the
 // callback that requests a graceful shutdown.
 type ControlDeps struct {
+	quitCheckToken  string
 	RequestShutdown func()
 	reserveShutdown func(shutdownRequest) bool
 	checkQuit       func(context.Context) quitCheck
@@ -211,7 +213,7 @@ func mountHealth(r chi.Router, cfg config.Config, ipv6Loopback bool) {
 	})
 }
 
-// mountControl registers the loopback daemon-control endpoints. /shutdown is
+// mountControl registers the loopback daemon-control endpoints. POST /shutdown is
 // unauthenticated and state-changing, so it is gated by localControlRequest to
 // keep a browser the user happens to have open (CSRF / DNS-rebinding) or a
 // remote client from being able to kill the daemon.
@@ -219,9 +221,9 @@ func mountControl(r chi.Router, deps ControlDeps) {
 	if deps.RequestShutdown == nil {
 		return
 	}
-	if deps.checkQuit != nil {
+	if deps.checkQuit != nil && deps.quitCheckToken != "" {
 		r.Get("/shutdown", func(w http.ResponseWriter, req *http.Request) {
-			if !localControlRequest(req) || req.Header.Get("X-AO-Quit-Check") != "1" {
+			if !localControlRequest(req) || !hmac.Equal([]byte(req.Header.Get("X-AO-Quit-Check")), []byte(deps.quitCheckToken)) {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}

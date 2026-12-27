@@ -6,6 +6,7 @@ package daemon
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net"
@@ -1706,6 +1707,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	deviceSvc := newDeviceService(cfg.DataDir, sessionSvc, store, log)
 	sessMgr.SetDevicesOffered(deviceSvc.Offered)
 	srv, err := httpd.NewWithDeps(cfg, log, termMgr, httpd.APIDeps{
+		QuitCheckToken:       hex.EncodeToString(supervisor.QuitTag(cfg.AppRunID, browserRuntimeToken, "inventory")),
 		OrchestratorMode:     settingsSvc.OrchestratorMode,
 		LoadOrchestratorMode: settingsSvc.LoadOrchestratorMode,
 
