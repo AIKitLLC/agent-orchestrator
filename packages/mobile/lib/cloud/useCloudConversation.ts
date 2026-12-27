@@ -142,6 +142,8 @@ function writeSettings(key: string, settings: CloudTurnSettings): Promise<void> 
  * find it unclaimed and copy it to both agents.
  */
 const settingsReads = new Map<string, Promise<unknown>>();
+type SettingsWriter = { account: number; scope: string };
+const settingsShares = new Map<string, { writer: SettingsWriter; key: string; done: Promise<void> }>();
 
 function readSettings(orgId: string, sessionId: string, harness: string): Promise<CloudTurnSettings> {
 	const legacyKey = legacySettingsKey(orgId, sessionId);
@@ -934,25 +936,45 @@ export function useCloudConversation(input: {
 		if (canConfigure && choices.current === order && settingsOwner.current === settingsScope) setUnshared({ key: settingsScope, settings: merged });
 	}, [canConfigure, harness, lockedSettings, models, orgId, ownSettings, session, sessionId, settingsScope]);
 
-	const sharing = useRef<{ key: string; done: Promise<void> } | undefined>(undefined);
+	const writer = useRef<SettingsWriter | undefined>(undefined);
+	useEffect(() => {
+		if (!canConfigure) return;
+		writer.current = { account: catalogAccount(), scope: settingsScope };
+		return () => { writer.current = undefined; };
+	}, [canConfigure, settingsScope]);
+
 	const shareSettings = useCallback((shared: CloudSessionChatSettings) => {
-		if (!orgId) return Promise.resolve();
-		const key = JSON.stringify([settingsScope, shared]);
-		if (sharing.current?.key === key) return sharing.current.done;
-		const done = client.setSessionChatSettings(orgId, sessionId, shared).then(() => {}).finally(() => {
-			if (sharing.current?.done === done) sharing.current = undefined;
+		const owner = writer.current;
+		if (!orgId || !owner || owner.scope !== settingsScope) {
+			return Promise.reject(new AoError("CLOUD_SETTINGS_PENDING", "Waiting for session permissions. Try again shortly."));
+		}
+		const session = JSON.stringify([owner.account, orgId, sessionId]);
+		const key = JSON.stringify(shared);
+		const previous = settingsShares.get(session);
+		if (previous?.writer === owner && previous.key === key) return previous.done;
+		const write = async () => {
+			if (previous) await previous.done.catch(() => {});
+			const current = () => writer.current === owner && owner.account === catalogAccount();
+			if (current()) {
+				await client.setSessionChatSettings(orgId, sessionId, shared);
+				if (current()) return;
+			}
+			throw new AoError("CLOUD_SETTINGS_CHANGED", "Session permissions changed. Check the selection and try again.");
+		};
+		const done = write().finally(() => {
+			if (settingsShares.get(session)?.done === done) settingsShares.delete(session);
 		});
-		sharing.current = { key, done };
+		settingsShares.set(session, { writer: owner, key, done });
 		return done;
 	}, [client, orgId, sessionId, settingsScope]);
 	const shareModelForResume = useCallback(async () => {
-		if (!canConfigure || !ownSettings.model) return;
+		if (lockedSettings || !ownSettings.model) return;
 		const order = choices.current;
 		await shareSettings(shareable(ownSettings));
 		if (order !== choices.current || settingsOwner.current !== settingsScope) {
 			throw new AoError("CLOUD_MODEL_CHANGED", "The model changed. Check the selection and resume again.");
 		}
-	}, [canConfigure, ownSettings, settingsScope, shareSettings, shareable]);
+	}, [lockedSettings, ownSettings, settingsScope, shareSettings, shareable]);
 
 	// Shares the owner's choice until the server takes it: a refused write
 	// leaves everyone else on the old settings, so it is offered again, and the
