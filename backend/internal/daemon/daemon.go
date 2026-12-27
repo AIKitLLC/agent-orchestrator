@@ -1930,8 +1930,12 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	// ponytail: 5s tolerates a brief frontend restart; tune if dev hot-reload trips it.
 	const supervisorGrace = 5 * time.Second
 
-	sup := supervisor.New(supervisorGrace, func() {
+	sup := supervisor.New(supervisorGrace, func(preserveAgents bool) {
 		lifecycle.Record("supervisor_link_lost", map[string]any{"graceMs": supervisorGrace.Milliseconds()})
+		if preserveAgents {
+			srv.RequestShutdown()
+			return
+		}
 		srv.RequestShutdownAfterDesktopExit()
 	}, log)
 	if ln, addr, err := supervisor.Listen(cfg.RunFilePath); err != nil {
@@ -2229,13 +2233,13 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		chatStopTimeout = max(chatStopTimeout, 30*time.Second)
 	}
 	chatStopCtx, chatCancel := context.WithTimeout(context.Background(), chatStopTimeout)
-	if srv.StopAgentsRequested() {
+	if srv.ConfirmAgentShutdown(chatStopCtx) {
 		reason := "desktop_exit"
 		if sup.SystemShutdown() {
 			reason = "os_shutdown"
 		}
 		recordStop := func(id domain.SessionID) {
-			lifecycle.Record("session_stop_requested", map[string]any{"sessionId": string(id), "reason": reason})
+			lifecycle.Record("session_stop_requested", map[string]any{"sessionId": id, "reason": reason})
 		}
 		if err := sessMgr.StopAgentsForQuit(chatStopCtx, recordStop); err != nil {
 			log.Error("desktop quit agent shutdown", "err", err)
@@ -2244,6 +2248,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 			log.Error("desktop quit chat shutdown", "err", err)
 		}
 	} else {
+		if srv.StopAgentsRequested() {
+			lifecycle.Record("shutdown_work_changed", nil)
+		}
 		chatSvc.StopAll(chatStopCtx)
 	}
 	chatCancel()
