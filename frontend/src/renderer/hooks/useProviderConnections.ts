@@ -8,7 +8,7 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { CloudCpProviderConnection } from "../lib/cloud-cp";
 import { CLOUD_AGENT_PROVIDERS } from "../lib/cloud-agents";
-import { useCloudCp } from "./useCloudCp";
+import { useCloudModelClient } from "./useCloudModelClient";
 
 export const providerConnectionsQueryKey = ["cloud-provider-connections"] as const;
 
@@ -17,17 +17,21 @@ export function providerConnectionsKey(baseUrl: string, userId: string) {
 }
 
 export async function invalidateProviderConnections(client: QueryClient, baseUrl: string, userId: string) {
-	const queryKey = providerConnectionsKey(baseUrl, userId);
-	await client.cancelQueries({ queryKey });
-	await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+	// A save can finish after the renderer switches users. Main chooses the
+	// bearer, so reset the captured user and any active user on this plane.
+	await client.resetQueries({
+		queryKey: [...providerConnectionsQueryKey, baseUrl],
+		predicate: (query) => query.queryKey[2] === userId || query.isActive(),
+	});
 }
 
 export function useProviderConnections(enabled = true) {
-	const { client, ready, baseUrl, userId } = useCloudCp(enabled);
+	const { client, ready, baseUrl, userId } = useCloudModelClient(enabled);
 	return useQuery({
 		queryKey: providerConnectionsKey(baseUrl, userId),
 		enabled: ready && enabled,
 		staleTime: 60_000,
+		refetchOnReconnect: "always",
 		queryFn: async ({ signal }): Promise<CloudCpProviderConnection[]> =>
 			(await client.listUserProviderConnections({ signal })).providerConnections,
 	});

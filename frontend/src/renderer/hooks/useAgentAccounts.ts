@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { clientForSessionHost } from "../lib/host-clients";
 import { LOCAL_HOST, type HostId } from "../lib/hosts";
+import { invalidateAgentModelCatalogs } from "./useAgentModelsQuery";
 import type { AgentReadinessSnapshot } from "./useAgentReadinessQuery";
 import { sessionInterfaceTransitionQueryKey } from "./useSessionInterfaceTransition";
 
@@ -193,7 +194,15 @@ export function useSessionAgentAccounts(sessionId: string | undefined, hostId?: 
 
 export function useAgentAccountActions(hostId?: HostId) {
 	const queryClient = useQueryClient();
-	const setAccounts = (accounts: AgentAccount[]) => queryClient.setQueryData(agentAccountsQueryKeyFor(hostId), accounts);
+	const invalidate = (provider: AgentAccountProvider) =>
+		invalidateAgentModelCatalogs(queryClient, agentAccountProviderHarness[provider], hostId);
+	const setAccounts = (accounts: AgentAccount[], changed?: string) => {
+		const key = agentAccountsQueryKeyFor(hostId);
+		const previous = queryClient.getQueryData<AgentAccount[]>(key);
+		const account = accounts.find((item) => item.id === changed) ?? previous?.find((item) => item.id === changed);
+		if (account?.default) void invalidate(account.provider);
+		return queryClient.setQueryData(key, accounts);
+	};
 	return {
 		refresh: async () => setAccounts(await fetchAgentAccounts(true, hostId)),
 		/** Adds an account. With a method the CLI signs in in the background and
@@ -205,7 +214,10 @@ export function useAgentAccountActions(hostId?: HostId) {
 			unwrap(await client(hostId).POST("/api/v1/agents/accounts/{accountId}/login", { params: { path: { accountId } }, body: request })),
 		verifyLogin: async (operationId: string) => {
 			const result = unwrap(await client(hostId).POST("/api/v1/agents/accounts/login/{operationId}/verify", { params: { path: { operationId } } }));
-			if (result.status === "complete") await queryClient.invalidateQueries({ queryKey: agentAccountsQueryKeyFor(hostId) });
+			if (result.status === "complete") {
+				if (result.account?.default) void invalidate(result.account.provider);
+				await queryClient.invalidateQueries({ queryKey: agentAccountsQueryKeyFor(hostId) });
+			}
 			return result;
 		},
 		cancelLogin: async (operationId: string) => {
@@ -213,8 +225,12 @@ export function useAgentAccountActions(hostId?: HostId) {
 			if (error) throw apiErrorException(error);
 		},
 		/** Adds an account that runs the CLI on an API key; the daemon checks the key with the provider first. */
-		addApiKey: async (provider: AgentAccountApiKeyProvider, name: string, apiKey: string, color?: AgentAccountColor) =>
-			setAccounts(unwrap(await client(hostId).POST("/api/v1/agents/accounts/api-keys", { body: { provider, name, apiKey, ...(color ? { color } : {}) } })).accounts),
+		addApiKey: async (provider: AgentAccountApiKeyProvider, name: string, apiKey: string, color?: AgentAccountColor) => {
+			const accounts = unwrap(await client(hostId).POST("/api/v1/agents/accounts/api-keys", { body: { provider, name, apiKey, ...(color ? { color } : {}) } })).accounts;
+			const previous = queryClient.getQueryData<AgentAccount[]>(agentAccountsQueryKeyFor(hostId));
+			const added = accounts.find((item) => item.provider === provider && item.default && !previous?.some((old) => old.id === item.id && old.default));
+			return setAccounts(accounts, added?.id);
+		},
 		/** Renames an account and sets its color; an empty color takes the first one no other account of the provider uses. */
 		update: async (accountId: string, change: { name?: string; color?: AgentAccountColor | "" }) => {
 			const updated = unwrap(await client(hostId).PATCH("/api/v1/agents/accounts/{accountId}", { params: { path: { accountId } }, body: change }));
@@ -222,11 +238,11 @@ export function useAgentAccountActions(hostId?: HostId) {
 			return updated;
 		},
 		replaceApiKey: async (accountId: string, apiKey: string) =>
-			setAccounts(unwrap(await client(hostId).PUT("/api/v1/agents/accounts/{accountId}/api-key", { params: { path: { accountId } }, body: { apiKey } })).accounts),
+			setAccounts(unwrap(await client(hostId).PUT("/api/v1/agents/accounts/{accountId}/api-key", { params: { path: { accountId } }, body: { apiKey } })).accounts, accountId),
 		makeDefault: async (accountId: string) =>
-			setAccounts(unwrap(await client(hostId).POST("/api/v1/agents/accounts/{accountId}/default", { params: { path: { accountId } } })).accounts),
+			setAccounts(unwrap(await client(hostId).POST("/api/v1/agents/accounts/{accountId}/default", { params: { path: { accountId } } })).accounts, accountId),
 		remove: async (accountId: string) =>
-			setAccounts(unwrap(await client(hostId).DELETE("/api/v1/agents/accounts/{accountId}", { params: { path: { accountId } } })).accounts),
+			setAccounts(unwrap(await client(hostId).DELETE("/api/v1/agents/accounts/{accountId}", { params: { path: { accountId } } })).accounts, accountId),
 		useReset: async (accountId: string) => {
 			const result = unwrap(await client(hostId).POST("/api/v1/agents/accounts/{accountId}/reset-credit", {
 				params: { path: { accountId } }, body: { idempotencyKey: crypto.randomUUID() },
