@@ -4,7 +4,13 @@ import type { ReactElement } from "react";
 import { ChatLinkProvider, ChatMarkdown } from "./ChatMarkdown";
 import { linkSiteLabel, SiteLinkChip } from "./LinkSiteChip";
 import { aoBridge } from "../../lib/bridge";
+import { preloadLinkFavicon } from "../../lib/link-preload";
 import { TooltipProvider } from "../ui/tooltip";
+
+vi.mock("../../lib/link-preload", async (original) => {
+	const actual = await original<typeof import("../../lib/link-preload")>();
+	return { ...actual, preloadLinkFavicon: vi.fn(actual.preloadLinkFavicon) };
+});
 
 function render(ui: ReactElement) {
 	return rtlRender(<TooltipProvider><ChatLinkProvider onLinkOpen={() => {}}>{ui}</ChatLinkProvider></TooltipProvider>);
@@ -30,6 +36,15 @@ describe("linkSiteLabel", () => {
 });
 
 describe("SiteLinkChip", () => {
+	it("names its whole address and contacts nothing before it is opened", () => {
+		vi.mocked(preloadLinkFavicon).mockClear();
+		render(<><SiteLinkChip href="https://example.com/connect" /><SiteLinkChip href="https://example.com/connect">Open requested URL</SiteLinkChip></>);
+		expect(screen.getByRole("link", { name: "Open requested URL https://example.com/connect" })).toHaveTextContent("example.com");
+		expect(preloadLinkFavicon).not.toHaveBeenCalled();
+		render(<ChatMarkdown text="https://example.org/" />);
+		expect(preloadLinkFavicon).toHaveBeenCalledWith("https://example.org/");
+	});
+
 	it("opens every click in the system browser and offers no other", () => {
 		const openExternal = vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined);
 		render(<SiteLinkChip href="https://example.com/connect" />);

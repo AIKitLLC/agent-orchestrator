@@ -861,11 +861,11 @@ const LINK_CHIP_MAX_WORDS_LENGTH = 40;
 /** Whether a link's text is just its address (`https://a.com/x`, `a.com/x/`), not words of its own. */
 function isBareLinkText(href: string, text: string): boolean {
 	const bare = (value: string) => {
-		const address = value.trim().replace(/^https?:\/\//i, "").replace(/\/$/, "").toLowerCase();
+		const address = value.trim().replace(/^https?:\/\//i, "").replace(/\/$/, "");
 		try {
-			return decodeURI(address);
+			return decodeURI(address).toLowerCase();
 		} catch {
-			return address;
+			return address.toLowerCase();
 		}
 	};
 	return bare(text) !== "" && bare(text) === bare(href);
@@ -1242,10 +1242,11 @@ export function ArtifactPathCode({ text, children, className, unlisted = childre
 function ArtifactNameCode({ name, sessionId, children, unlisted }: { name: string; sessionId: string; children: ReactNode; unlisted: ReactNode }) {
 	const workspaces = useChatLinkWorkspaces();
 	const href = useMemo(() => {
+		const fileName = name.replace(FILE_POSITION, "");
 		const matches = workspaces.flatMap((workspace) => workspace.sessions
 			.filter((session) => session.id === sessionId)
 			.flatMap((session) => (session.artifactFiles ?? [])
-				.filter((file) => file.path.split("/").at(-1) === name)
+				.filter((file) => file.path.split("/").at(-1) === fileName)
 				.map((file) => artifactLink(workspace.id, sessionId, file.path))));
 		return matches.length === 1 ? matches[0] : undefined;
 	}, [name, sessionId, workspaces]);

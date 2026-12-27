@@ -47,22 +47,22 @@ export const LINK_CHIP_CLASS = cn(PULL_REQUEST_CHIP_CLASS, "relative max-w-full"
  * What a bare link's chip shows: GitHub's mark and `repo#N` for an issue, else the
  * site's icon and name. `children` is the address as the message wrote it.
  */
-export function LinkSiteChipContent({ url, children }: { url: string; children?: ReactNode }) {
+export function LinkSiteChipContent({ url, cachedIcon, children }: { url: string; cachedIcon?: boolean; children?: ReactNode }) {
 	const issue = githubIssueLabel(url);
 	const label = issue ?? linkSiteLabel(url);
 	return (
 		<>
-			{issue ? <GitHubMark className="size-icon-sm shrink-0 self-center" /> : <LinkSiteIcon url={url} />}
+			{issue ? <GitHubMark className="size-icon-sm shrink-0 self-center" /> : <LinkSiteIcon url={url} cachedOnly={cachedIcon} />}
 			{children ? <ChipLabel label={label} data-link-site="">{children}</ChipLabel> : <span data-link-site="" className="min-w-0 truncate">{label}</span>}
 		</>
 	);
 }
 
-/** A link's site icon: asked for once it is on screen, a globe for a local page or none. */
-export function LinkSiteIcon({ url, className }: { url: string; className?: string }) {
+/** A link's site icon: asked for as it renders unless `cachedOnly`, a globe for a local page or none. */
+export function LinkSiteIcon({ url, cachedOnly = false, className }: { url: string; cachedOnly?: boolean; className?: string }) {
 	const cachedState = useCachedLinkFavicons(url);
 	const favicons = cachedState === "failed" ? undefined : cachedState;
-	const loadable = useMemo(() => canLoadLinkFavicon(url), [url]);
+	const loadable = useMemo(() => !cachedOnly && canLoadLinkFavicon(url), [cachedOnly, url]);
 	useEffect(() => {
 		if (!favicons && loadable) preloadLinkFavicon(url);
 	}, [favicons, loadable, url]);
@@ -79,10 +79,10 @@ export function LinkSiteIcon({ url, className }: { url: string; className?: stri
 
 /**
  * A web link outside a reply's markdown, as the chip it would be inside one: a bare
- * address reads as its site, a link with words keeps them beside the site's icon. Its
- * address may be untrusted, so it is the tooltip and no page preview is fetched.
+ * address reads as its site, a link with words shows its site after them. Its address
+ * may be untrusted: it is the tooltip and part of the name, and nothing is fetched from it.
  */
-export function SiteLinkChip({ href, children }: { href: string; children?: ReactNode }) {
+export function SiteLinkChip({ href, children }: { href: string; children?: string }) {
 	return (
 		<AppLink
 			href={href}
@@ -91,18 +91,19 @@ export function SiteLinkChip({ href, children }: { href: string; children?: Reac
 			systemBrowser
 			noHoverPreview
 			title={href}
-			aria-label={children ? undefined : href}
+			aria-label={children ? `${children} ${href}` : href}
 			data-chat-chip=""
 			data-link-chip=""
 			className={LINK_CHIP_CLASS}
 		>
 			{children ? (
 				<>
-					<LinkSiteIcon url={href} />
-					<span className="min-w-0 truncate">{children}</span>
+					<LinkSiteIcon url={href} cachedOnly />
+					<span className="shrink-0">{children}</span>
+					<span className="min-w-0 truncate font-normal text-muted-foreground">{linkSiteLabel(href)}</span>
 				</>
 			) : (
-				<LinkSiteChipContent url={href} />
+				<LinkSiteChipContent url={href} cachedIcon />
 			)}
 		</AppLink>
 	);

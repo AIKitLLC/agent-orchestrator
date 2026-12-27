@@ -997,6 +997,11 @@ describe("ChatMarkdown", () => {
 		const link = screen.getByRole("link", { name: "release-notes.md" });
 		expect(link).toHaveAttribute("data-chat-chip", "");
 		expect(link).toHaveAttribute("href", "ao://sessions/project/worker-1/artifacts/release-notes.md");
+		renderWithQueries(<ChatLinkProvider sessionId="worker-1" onSessionLinkOpen={vi.fn()}><ChatMarkdown text="See `release-notes.md:12`." /></ChatLinkProvider>);
+		const atLine = screen.getByRole("link", { name: "release-notes.md:12" });
+		expect(atLine).toHaveAttribute("href", "ao://sessions/project/worker-1/artifacts/release-notes.md");
+		expect(atLine.querySelector("[data-chip-label]")).toHaveTextContent(/^release-notes\.md$/);
+		atLine.remove();
 		// Two artifacts of one name, or none: no guess, the name stays code.
 		expect(screen.getAllByRole("link")).toHaveLength(1);
 		expect(screen.getByText("dup.md").tagName).toBe("CODE");
@@ -1042,7 +1047,7 @@ describe("ChatMarkdown", () => {
 
 	it.each([
 		["See https://example.com/docs then needle.", "https://example.com/docs", "example.com"],
-		["See <https://example.com/caf\u00e9> then needle.", "https://example.com/caf\u00e9", "example.com"],
+		["See <https://example.com/caf\u00c9> then needle.", "https://example.com/caf\u00c9", "example.com"],
 		["Read `/tmp/ao/artifacts/worker-1/plans/q3.md` then needle.", "/tmp/ao/artifacts/worker-1/plans/q3.md", "q3.md"],
 		["Read [/tmp/ao/artifacts/worker-1/My Guide.md](</tmp/ao/artifacts/worker-1/My Guide.md>) then needle.", "/tmp/ao/artifacts/worker-1/My Guide.md", "My Guide.md"],
 	])("keeps find offsets and quotes on a shortened chip's own source: %s", (source, written, label) => {
