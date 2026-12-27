@@ -4,6 +4,8 @@ import type { SessionOpenOptions } from "../../lib/session-panel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ChatFileReference, OpenFileAnnotation } from "../../../shared/chat-file-reference";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { sessionModelBinding, useSessionModelsQuery } from "../../hooks/useSessionModelsQuery";
+import { useCloudModelClient } from "../../hooks/useCloudModelClient";
 import { useChatModelChoices } from "../../hooks/useChatModelChoices";
 import { useCloudCp } from "../../hooks/useCloudCp";
 import { useCloudSubagents, useCloudSubagentStarts } from "../../hooks/useCloudSubagents";
@@ -2513,7 +2515,7 @@ export function CloudSessionChatSurface({
 	const cloud = session.cloud;
 	const openSessionLink = useSessionLinkNavigation(undefined, "cloud");
 	const openLinkInBrowser = useSessionBrowserLink(session, onOpenLinkInBrowser);
-	const { client, ready, userId, baseUrl } = useCloudCp();
+	const { client, ready, userId, baseUrl } = useCloudModelClient();
 	// Sent file references resolve through the control plane. One that cannot
 	// resolve them (an older one) marks this resolver unsupported, so the chips
 	// show their captures alone and offer no opening.
@@ -2656,13 +2658,17 @@ export function CloudSessionChatSurface({
 		seededSettingsRef.current = settingsKey;
 		if (Object.keys(toSessionChatSettings(settingsRef.current.settings)).length > 0) shareSettingsNow(settingsRef.current.settings);
 	}, [liveCanConfigure, liveSettingsEmpty, settingsKey, shareSettingsNow]);
-	const modelsQuery = useQuery({
+	const accountSwitch = useCloudSessionAccountSwitch(session);
+	const modelPrefix = useMemo(() => [
+		"cloud-chat-models", baseUrl, userId, cloud?.orgId ?? "", session.id, session.provider, session.terminalGeneration ?? "",
+	], [baseUrl, userId, cloud?.orgId, session.id, session.provider, session.terminalGeneration]);
+	const modelsQuery = useSessionModelsQuery({
 		// A deleted session has no worker and cannot be resumed (only restored),
 		// so it is not asked. Keying on the worker generation reloads the
 		// catalog for each new worker, including the one a restore starts,
 		// instead of keeping an answer from a worker that is gone. An agent
 		// switch keeps the worker generation, so the agent keys it too.
-		queryKey: ["cloud-chat-models", cloud?.orgId ?? "", session.id, session.provider, session.terminalGeneration ?? ""],
+		queryKey: modelPrefix,
 		enabled: Boolean(cloud && ready && workspaceReady && session.isTerminated !== true &&
 			(session.provider === "codex" || session.provider === "claude-code" || session.provider === "agy")),
 		// The TUI may change its native model while Chat is unmounted.
@@ -2694,12 +2700,12 @@ export function CloudSessionChatSurface({
 			// The worker listed the account's own models, which the control plane
 			// keeps as the account's Cloud list: every New Task and settings picker
 			// for this agent reads it again now rather than on its next refresh.
-			if (catalog.accountListed && userId) {
+			if (!signal.aborted && catalog.accountListed && userId) {
 				void invalidateCloudModelCatalogs(queryClient, { baseUrl, userId, orgId: cloud!.orgId, agent: session.provider });
 			}
 			return { ...catalog, selectionVersionAtFetch, sequenceAtFetch };
 		},
-	});
+	}, sessionModelBinding(accountSwitch, accountMoving));
 	const skillsEnabled = Boolean(cloud && ready && workspaceReady && session.isTerminated !== true);
 	const skillsQuery = useQuery({
 		queryKey: ["cloud-chat-skills", cloud?.orgId ?? "", session.id, session.provider, session.terminalGeneration ?? ""],
@@ -3844,7 +3850,6 @@ export function CloudSessionChatSurface({
 	// Its models are Cloud's for the account (cloudOrgId), as every Cloud picker's are.
 	const agentSwitchAllowed = cloudSwitch.available && !readOnly;
 	// The account the session runs on sits in the picker's bottom row, as a local chat's does.
-	const accountSwitch = useCloudSessionAccountSwitch(session);
 	const account = readOnly || newWorkDisabled || accountSwitch.loading ? undefined : accountSwitch.choice;
 	const agentSwitch = useMemo<AgentSwitchProps>(() => ({
 		projectId: session.workspaceId,
