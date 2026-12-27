@@ -598,3 +598,42 @@ func TestEnsureChatMarksTheMoveToV2Once(t *testing.T) {
 		})
 	}
 }
+
+func TestSpawnedInV2GetsNoMoveMarker(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name        string
+		mode        domain.OrchestratorMode
+		ranBefore   bool
+		wantWritten int
+	}{
+		{name: "first started in V2", mode: domain.OrchestratorModeV2},
+		{name: "first started in V1", mode: domain.OrchestratorModeV1, wantWritten: 1},
+		{name: "an earlier orchestrator ran", mode: domain.OrchestratorModeV2, ranBefore: true, wantWritten: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := newFakeStore()
+			st.projects["mer"] = domain.ProjectRecord{ID: "mer"}
+			if tc.ranBefore {
+				st.sessions["mer-0"] = domain.SessionRecord{ID: "mer-0", ProjectID: "mer", Kind: domain.KindOrchestrator, Mode: domain.SessionModeChat, IsTerminated: true}
+			}
+			store := &orchestratorV2MarkerStore{fakeStore: st}
+			svc := &Service{manager: &ensureChatCommander{fakeCommander: &fakeCommander{}, store: st}, store: store}
+			mode := tc.mode
+			svc.SetOrchestratorMode(func(context.Context) domain.OrchestratorMode { return mode })
+			if _, err := svc.SpawnOrchestrator(ctx, "mer", true, domain.SessionModeChat, ""); err != nil {
+				t.Fatal(err)
+			}
+			st.sessions["mer-1"] = domain.SessionRecord{ID: "mer-1", ProjectID: "mer", Kind: domain.KindOrchestrator, Mode: domain.SessionModeChat}
+
+			mode = domain.OrchestratorModeV2
+			store.conversation = &domain.ConversationRecord{ID: "c1", LatestSequence: 2}
+			if got, err := svc.EnsureChatOrchestrator(ctx, "mer"); err != nil || got.State != EnsureChatReady {
+				t.Fatalf("EnsureChatOrchestrator = %+v, %v; want ready", got, err)
+			}
+			if len(store.written) != tc.wantWritten {
+				t.Fatalf("written = %+v, want %d", store.written, tc.wantWritten)
+			}
+		})
+	}
+}

@@ -159,8 +159,18 @@ func (s *Service) markOrchestratorV2(ctx context.Context, projectID domain.Proje
 			return
 		}
 	}
-	if _, err := marker.MarkProjectOrchestratorV2(ctx, project.ID); err != nil && s.logger != nil {
-		s.logger.Warn("ensure-chat: record the V1 → V2 marker", "project", projectID, "err", err)
+	s.recordOrchestratorV2(ctx, project.ID)
+}
+
+// recordOrchestratorV2 records that the project's conversation needs no
+// further "V1 → V2" line in this stay in V2.
+func (s *Service) recordOrchestratorV2(ctx context.Context, projectID string) {
+	marker, ok := s.store.(orchestratorV2Marker)
+	if !ok {
+		return
+	}
+	if _, err := marker.MarkProjectOrchestratorV2(ctx, projectID); err != nil && s.logger != nil {
+		s.logger.Warn("record the V1 → V2 marker", "project", projectID, "err", err)
 	}
 }
 
