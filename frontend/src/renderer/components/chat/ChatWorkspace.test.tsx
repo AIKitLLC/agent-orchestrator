@@ -4652,6 +4652,44 @@ describe("ChatWorkspace timeline", () => {
 		expect(history.queryByRole("button")).not.toBeInTheDocument();
 	});
 
+	it("pairs a late steer with its question and keeps independent and undelivered messages", () => {
+		const snapshot = withUserInput("resolved");
+		const ask = snapshot.items.find((item) => item.id === "input-1");
+		if (!ask || ask.kind !== "activity") throw new Error("missing question");
+		const text = "Start at the pond.\nFinish at the bridge.";
+		ask.inputResponse = { action: "accept", content: { question_0_custom: text } };
+		snapshot.turns[0] = { ...snapshot.turns[0], state: "failed" };
+		snapshot.items.push(
+			{ ...ask, id: "input-2", requestId: "input-2", sequence: 101, detail: { ...ask.detail, message: "Which format?" }, inputResponse: { action: "accept", content: { question_0: "acp" } } },
+			{ kind: "activity", id: "steer", sequence: 102, revision: 1, turnId: ask.turnId, activityKind: "system", status: "completed", summary: "Steered",
+				detail: { event: "steer", text, origin: "human", clientMessageId: "input-answer:input-1" }, createdAt: ask.createdAt },
+		);
+		const { rerender } = render(<ChatWorkspace snapshot={snapshot} />);
+		const log = screen.getByRole("log", { name: "Conversation" });
+		expect([...log.querySelectorAll("[data-history-answer]")].map((row) => row.textContent)).toEqual([text, "ACP"]);
+		expect(log.textContent?.split(text)).toHaveLength(2);
+
+		const next = structuredClone(snapshot);
+		next.turns.push({ ...next.turns[0], id: "turn-2", state: "completed" });
+		next.items.push({ kind: "message", id: "independent", turnId: "turn-2", sequence: 103, revision: 0, role: "user", origin: "human",
+			text, streaming: false, clientMessageId: "another-message", createdAt: ask.createdAt });
+		rerender(<ChatWorkspace snapshot={next} />);
+		expect(log.querySelector('[data-chat-message-id="independent"]')).toHaveTextContent("Start at the pond.");
+		const failed = structuredClone(next);
+		failed.turns.push({ ...next.turns[0], id: "turn-3", state: "failed" });
+		failed.items.push({ kind: "message", id: "undelivered", turnId: "turn-3", sequence: 104, revision: 0, role: "user", origin: "human",
+			text: "ACP", streaming: false, clientMessageId: "input-answer:retry:1:input-2", delivery: "failed", createdAt: ask.createdAt });
+		rerender(<ChatWorkspace snapshot={failed} />);
+		expect(log.querySelector('[data-chat-message-id="undelivered"]')).toHaveTextContent("ACP");
+		expect(within(log).getAllByText("ACP")).toHaveLength(1);
+
+		const legacy = structuredClone(snapshot);
+		const question = legacy.items.find((item) => item.id === "input-1");
+		if (question?.kind === "activity") delete question.inputResponse;
+		rerender(<ChatWorkspace snapshot={legacy} />);
+		expect(log.textContent?.split(text)).toHaveLength(2);
+	});
+
 	it("retains the earlier reply when the agent asks another question in the same turn", () => {
 		const snapshot = withUserInput("resolved");
 		const pending = withUserInput("pending").items.find((item) => item.id === "input-1");

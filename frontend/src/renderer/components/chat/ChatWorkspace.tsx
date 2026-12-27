@@ -291,7 +291,7 @@ import { aoActionName, dropRepeatedTerminations, isFailedSpawn, isOrdinaryActivi
 import { isFailedCall } from "./activity-command";
 import { TurnPlan } from "./TurnPlan";
 import { ComposerModeItems, TurnSettingsBar, type ApprovalModeLimits } from "./TurnSettingsBar";
-import { ElicitationDock, ElicitationHistory, questionAnnouncement, QueuedAnswers } from "./ElicitationDock";
+import { AnswerLocations, type AnswerLocation, ElicitationDock, ElicitationHistory, givenAnswers, questionAnnouncement, QueuedAnswers } from "./ElicitationDock";
 import { BotQuestion, BotQuestionCard, cardQuestions } from "./BotQuestionCard";
 import { useBotCall } from "./BotWorkingBubble";
 import { ChatLoginBand, type ChatLoginBandProps } from "./ChatLoginBand";
@@ -3898,7 +3898,7 @@ function runsOf(items: ConversationItem[]): TimelineRun[] {
  * Everything else is kept, including an activity this build does not fully
  * understand — dropping an unrecognized item would hide work the agent really did.
  */
-function readableItems(snapshot: ConversationSnapshot): ConversationItem[] {
+function readableItems(snapshot: ConversationSnapshot, keepCards: boolean) {
 	const plannedTurns = new Set(
 		snapshot.turns.filter((turn) => turn.plan?.steps.length && !turn.plan.earlier).map((turn) => turn.id),
 	);
@@ -3923,13 +3923,39 @@ function readableItems(snapshot: ConversationSnapshot): ConversationItem[] {
 			.map((item) => item.turnId || ""),
 	);
 	const replaced = replacedBotNotices(snapshot.items);
-	// A delivered answer reads under its question, once; one queued, failed, cancelled or edited in the queue keeps its own row.
-	const questions = new Set(snapshot.items.flatMap((item) => (item.kind === "activity" && item.activityKind === "user_input" && item.requestId ? [item.requestId] : [])));
-	const undelivered = new Set(snapshot.turns.filter((turn) => turn.state === "queued" || turn.state === "failed" || turn.state === "cancelled").map((turn) => turn.id));
-	const edited = new Set(snapshot.items.flatMap((item) => ((item.kind === "message" ? item.revision > 0 : item.detail?.answerEdited) ? answeredQuestionRequestId(item) ?? [] : [])));
-	return snapshot.items.filter((item) => {
-		const answers = answeredQuestionRequestId(item);
-		if (answers && questions.has(answers) && !edited.has(answers) && !(item.turnId && undelivered.has(item.turnId))) return false;
+	const locations = new Map<string, AnswerLocation>();
+	const questions = new Map<string, ConversationActivity>();
+	const turns = new Map(snapshot.turns.map((turn) => [turn.id, turn]));
+	if (!keepCards) {
+		let hidden: Set<string> | undefined;
+		for (const item of snapshot.items) {
+			if (item.kind !== "activity" || item.activityKind !== "user_input" || !item.requestId || item.status === "pending") continue;
+			if (item.turnId && (turns.get(item.turnId)?.rolledBack || (hidden ??= hiddenTimelineTurnIds(snapshot)).has(item.turnId))) continue;
+			questions.set(item.requestId, item);
+		}
+	}
+	const items = snapshot.items.filter((item) => {
+		const id = answeredQuestionRequestId(item);
+		const question = id && questions.get(id);
+		if (id && question) {
+			const turn = turns.get(item.turnId ?? "");
+			if (turn?.rolledBack || turn?.state === "queued") return true;
+			if (isUserQueuePrompt(item) && turn?.state === "cancelled") {
+				if (!locations.has(id) && question.inputResponse?.action === "accept") locations.set(id, { cancelled: item.text });
+				return true;
+			}
+			const response = question.inputResponse;
+			const answered = (question.status === "resolved" || question.status === "completed") && response?.action === "accept"
+				&& givenAnswers(Object.entries(question.detail?.schema?.properties ?? {}), response.content).length > 0;
+			const delivered = item.kind === "message"
+				? item.revision === 0 && turn?.state !== "failed" && (!item.delivery || item.delivery === "accepted")
+				: item.status === "completed" && !item.detail?.pending && !item.detail?.answerEdited;
+			if (answered && delivered) {
+				if (locations.get(id) !== "message") locations.delete(id);
+				return false;
+			}
+			locations.set(id, "message");
+		}
 		if (item.kind !== "activity") return true;
 		if (replaced.has(item.id)) return false;
 		if (item.activityKind === "usage" || item.detail?.event === "steer_returned") return false;
@@ -3951,6 +3977,7 @@ function readableItems(snapshot: ConversationSnapshot): ConversationItem[] {
 		) return false;
 		return true;
 	});
+	return { items, locations: locations.size ? locations : undefined };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -5676,7 +5703,7 @@ export function Timeline({
 	const stableSubmitMessageEdit = useLatestCallback(submitMessageEdit);
 
 	const replyStartFor = useMemo(() => indexSplitReplies(snapshot.items), [snapshot.items]);
-	const readable = useMemo(() => readableItems(snapshot), [snapshot]);
+	const { items: readable, locations } = useMemo(() => readableItems(snapshot, followsBubbles || workerUpdates), [snapshot, followsBubbles, workerUpdates]);
 	const items = useStableList(readable, itemKey, sameContent);
 	const editedMessageVisible = Boolean(
 		messageEdit &&
@@ -7584,6 +7611,7 @@ export function Timeline({
 		<RevealedChatActivity.Provider value={revealedActivity}>
 		<LiveStepChoices.Provider value={liveStepChoices}>
 		<FirstNewMessage.Provider value={firstNewMessageId}>
+		<AnswerLocations.Provider value={locations}>
 		<TimeStampedMessages.Provider value={timeStamps}>
 		<div
 			ref={findSurface}
@@ -7925,6 +7953,7 @@ export function Timeline({
 			) : null}
 		</div>
 		</TimeStampedMessages.Provider>
+		</AnswerLocations.Provider>
 		</FirstNewMessage.Provider>
 		</LiveStepChoices.Provider>
 		</RevealedChatActivity.Provider>

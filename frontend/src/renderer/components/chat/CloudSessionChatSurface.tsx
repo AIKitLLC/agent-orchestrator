@@ -58,6 +58,7 @@ import { CHAT_EVENTS_CACHE_MS, cloudChatHistoryKey, loadCloudChatHistory, loadOl
 import { useSessionLinkNavigation } from "../../lib/use-session-link-navigation";
 import type { ChatDraftExcerptReference } from "../../lib/chat-drafts";
 import { CLOUD_ARTIFACT_CHANGED_EVENT } from "../../hooks/useArtifactFileChanges";
+import { INPUT_ANSWER_PREFIX } from "../../types/conversation";
 import type { ActivityKind, ApprovalMode, ChatConfigOption, ChatSkill, ConversationActivity, ConversationBranchPoint, ConversationContentSummary, ConversationItem, ConversationMessage, ConversationPlan, ConversationSnapshot, ConversationTurn, ConversationUsage, DiffFile, FileChangeFile, OrchestratorMessageDetail, PlanStep, SessionEndedBy, SystemEventDetail, TurnStoppedBy, TurnSettings } from "../../types/conversation";
 import type { TerminalTarget } from "../../types/terminal";
 import { isOrchestratorSession, type SessionProvisionStep, type WorkspaceSession } from "../../types/workspace";
@@ -2036,7 +2037,9 @@ export function toSnapshot(session: WorkspaceSession, events: CloudCpClientEvent
 		if (event.type === "chat.user_message") {
 			const payload = eventPayload(event);
 			const automation = payload.origin === "automation";
-			const sentId = turnID ? sentIds?.get(turnID) : undefined;
+			const answerId = !automation && typeof payload.clientMessageId === "string" && payload.clientMessageId.startsWith(INPUT_ANSWER_PREFIX) && !isOrchestratorSession(session)
+				? payload.clientMessageId : undefined;
+			const sentId = answerId ?? (turnID ? sentIds?.get(turnID) : undefined);
 			const unsent = turnID?.startsWith(LOCAL_TURN_PREFIX) === true;
 			// A person's message with quotes or file captures reads as they typed it,
 			// with the captures beside it; the agent got them inlined.
@@ -2047,7 +2050,7 @@ export function toSnapshot(session: WorkspaceSession, events: CloudCpClientEvent
 			// A pull request event (failing CI, a review, merge conflicts) draws as that event.
 			const pullRequestEvent = automation ? cloudPullRequestAutomation(payload.automation) : undefined;
 			const message: ConversationMessage = {
-				kind: "message", id: unsent ? turnID! : `cloud-event-${event.sequence}`, sequence: event.sequence, revision: 1,
+				kind: "message", id: unsent ? turnID! : `cloud-event-${event.sequence}`, sequence: event.sequence, revision: answerId ? 0 : 1,
 				turnId: turnID, role: "user", origin: automation ? "automation" : "human",
 				authorName: automation ? undefined : promptAuthorName(payload, viewerUserId),
 				// An empty typed text is not recorded, so a message with captures and
