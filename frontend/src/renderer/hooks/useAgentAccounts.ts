@@ -234,6 +234,9 @@ export function useAgentAccountActions(hostId?: HostId) {
 	) => {
 		const before = queryClient.getQueryState<AgentAccount[]>(queryKey);
 		const { accounts } = unwrap(await change);
+		const affected = accounts.find((item) => item.id === accountId) ?? before?.data?.find((item) => item.id === accountId);
+		const addedDefault = provider && accounts.some((item) => item.provider === provider && item.default && !before?.data?.some((old) => old.id === item.id && old.default));
+		void refreshLogin(provider ?? affected?.provider, affected?.default || addedDefault);
 		await queryClient.cancelQueries({ queryKey, exact: true });
 		const changed = queryClient.getQueryState(queryKey)?.dataUpdateCount !== before?.dataUpdateCount;
 		if (changed) {
@@ -241,9 +244,6 @@ export function useAgentAccountActions(hostId?: HostId) {
 		} else {
 			queryClient.setQueryData(queryKey, accounts);
 		}
-		const affected = accounts.find((item) => item.id === accountId) ?? before?.data?.find((item) => item.id === accountId);
-		const addedDefault = provider && accounts.some((item) => item.provider === provider && item.default && !before?.data?.some((old) => old.id === item.id && old.default));
-		void refreshLogin(provider ?? affected?.provider, affected?.default || addedDefault);
 	};
 	return {
 		refresh: () => refreshAgentAccounts(queryClient, hostId),
