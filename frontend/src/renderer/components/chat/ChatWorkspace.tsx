@@ -3950,7 +3950,7 @@ function readableItems(snapshot: ConversationSnapshot, keepCards: boolean) {
 				&& givenAnswers(Object.entries(question.detail?.schema?.properties ?? {}), response.content).length > 0;
 			const delivered = item.kind === "message"
 				? item.revision === 0 && turn?.state !== "failed" && (!item.delivery || item.delivery === "accepted")
-				: item.status === "completed" && !item.detail?.pending && !item.detail?.answerEdited;
+				: item.status === "completed" && !item.detail?.pending && !item.detail?.answerEdited && !item.detail?.deliveredBeforeDelete;
 			if (answered && delivered) {
 				if (locations.get(id) !== "message") locations.delete(id);
 				return false;

@@ -4675,6 +4675,13 @@ describe("ChatWorkspace timeline", () => {
 		rerender(<ChatWorkspace snapshot={next} />);
 		expect(log.querySelector('[data-chat-message-id="independent"]')).toHaveTextContent("Start at the pond.");
 
+		const withdrawn = structuredClone(snapshot);
+		const delivered = withdrawn.items.find((item) => item.id === "steer");
+		if (delivered?.kind === "activity" && delivered.detail) delivered.detail.deliveredBeforeDelete = true;
+		rerender(<ChatWorkspace snapshot={withdrawn} />);
+		expect(within(log).getByText(/the agent took it before your delete could stop it/)).toBeVisible();
+		expect(log.textContent?.split(text)).toHaveLength(2);
+
 		const unlinked = structuredClone(snapshot);
 		const steer = unlinked.items.find((item) => item.id === "steer");
 		if (steer?.kind === "activity") delete steer.detail?.clientMessageId;

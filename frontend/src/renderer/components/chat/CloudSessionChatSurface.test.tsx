@@ -5709,7 +5709,7 @@ AssertionError: expected refusal telemetry to match
 		const replay = toSnapshot(session, [...form,
 			base(4, "chat.user_message", { turnId: "answer", clientMessageId, text: "pg" }),
 			base(5, "chat.user_message_edited", { turnId: "answer", text: "sqlite" }),
-			base(6, "chat.turn_steered", { turnId: "turn-1", queuedTurnId: "answer", clientMessageId, text: "sqlite" }),
+			base(6, "chat.turn_steered", { turnId: "turn-1", queuedTurnId: "answer", clientMessageId: "steer-request", text: "sqlite" }),
 			base(7, "chat.turn_interrupted", { turnId: "answer", reason: "steered" }),
 			base(8, "chat.turn_failed", { turnId: "turn-1" }),
 		] as CloudCpClientEvent[]);
